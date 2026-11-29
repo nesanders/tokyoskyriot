@@ -5,12 +5,13 @@ import { COLORS } from '../config';
 import { mulberry32 } from '../core/math';
 import type { Skater } from '../game/skater';
 
-// Things in the arena you interact with: boost rings, launch pads, power-ups,
-// graffiti tag spots and patrol drones. Pure state + visuals; the Game applies effects.
+// Things in the arena you interact with: boost rings, launch pads, power-ups
+// and moving hazards. Pure state + visuals; the Game applies effects.
 
-export type PowerType = 'TURBO' | 'MAGNET' | 'FUNK' | 'QUAKE';
-export const POWER_COLORS: Record<PowerType, number> = { TURBO: 0x1ee3ff, MAGNET: 0xff2e88, FUNK: 0xc06bff, QUAKE: 0xff8a1a };
-const POWER_TYPES: PowerType[] = ['TURBO', 'MAGNET', 'FUNK', 'QUAKE'];
+// Two power-ups, one for offence (TURBO: endless boost) and one for defence (QUAKE: knocks back nearby rivals).
+export type PowerType = 'TURBO' | 'QUAKE';
+export const POWER_COLORS: Record<PowerType, number> = { TURBO: 0x1ee3ff, QUAKE: 0xff8a1a };
+const POWER_TYPES: PowerType[] = ['TURBO', 'QUAKE'];
 
 export interface InteractHooks {
   boost(s: Skater, at: THREE.Vector3): void;
@@ -18,7 +19,6 @@ export interface InteractHooks {
   geyser(s: Skater, at: THREE.Vector3, g?: Geyser): void;
   gust?(dir: THREE.Vector3): void;
   power(s: Skater, type: PowerType, at: THREE.Vector3): void;
-  tag(spot: TagSpot, s: Skater): void;
   droneHit(s: Skater, dir: THREE.Vector3): void;
   canAct(): boolean;
 }
@@ -143,51 +143,6 @@ export class PowerSpawner {
     if (!this.type) { this.cooldown -= dt; if (this.cooldown <= 0) this.spawn(); return; }
     this.item.position.y = 1.15 + Math.sin(t * 3 + this.pos.x) * 0.12;
     this.shell.rotation.y = t * 1.8; this.shell.rotation.x = t * 0.7;
-  }
-}
-
-export class TagSpot {
-  readonly mesh = new THREE.Group();
-  owner = -1;
-  private emblem: THREE.Sprite;
-  private can: THREE.Group;
-  private ring: THREE.Mesh;
-  private tex: THREE.CanvasTexture[];
-  private flashT = 9;
-  constructor(public name: string, public pos: THREE.Vector3, seed: number) {
-    const neutral = (() => { const [c, x] = canvas(512, 256); x.drawImage(graffitiPiece('TAG ME', seed, 512, 256, 'tag'), 0, 0); return toTexture(c); })();
-    this.tex = [toTexture(graffitiPiece(COLORS.teamA.short, seed + 1, 512, 256, 'block')), toTexture(graffitiPiece(COLORS.teamB.short, seed + 2, 512, 256, 'block')), neutral];
-    this.emblem = new THREE.Sprite(new THREE.SpriteMaterial({ map: neutral, toneMapped: false, depthWrite: false, transparent: true }));
-    this.emblem.scale.set(2.8, 1.4, 1);
-    this.emblem.position.y = 1.2;
-    // spray can marker
-    this.can = new THREE.Group();
-    const body = inked(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 10), toon(0xd8f6ff, { rim: 0.5 }), 0.02);
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.12, 10), toon(0xff2e88));
-    cap.position.y = 0.3;
-    const nozzle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.05), toon(0x14082b));
-    nozzle.position.set(0, 0.39, 0.04);
-    this.can.add(body, cap, nozzle);
-    this.ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.045, 6, 28), glow(0xffffff, 1.2));
-    this.ring.rotation.x = Math.PI / 2;
-    this.mesh.add(this.emblem, this.can, this.ring);
-    this.mesh.position.copy(pos);
-  }
-  setOwner(team: number) {
-    this.owner = team;
-    this.emblem.material.map = this.tex[team < 0 ? 2 : team];
-    this.emblem.material.needsUpdate = true;
-    const c = team === 0 ? COLORS.teamA.main : team === 1 ? COLORS.teamB.main : 0xffffff;
-    (this.ring.material as THREE.MeshBasicMaterial).color.set(new THREE.Color(c).multiplyScalar(1.6));
-    this.flashT = 0;
-  }
-  update(dt: number, t: number) {
-    this.flashT += dt;
-    this.can.rotation.y = t * 2;
-    this.can.position.y = Math.sin(t * 2.5) * 0.08;
-    const pop = this.flashT < 0.5 ? 1 + Math.sin(this.flashT / 0.5 * Math.PI) * 0.5 : 1;
-    this.emblem.scale.set(2.8 * pop, 1.4 * pop, 1);
-    this.ring.scale.setScalar(1 + Math.sin(t * 4) * 0.08);
   }
 }
 
@@ -510,7 +465,6 @@ export class Interactives {
   boosts: BoostRing[] = [];
   pads: LaunchPad[] = [];
   powers: PowerSpawner[] = [];
-  tags: TagSpot[] = [];
   drones: Drone[] = [];
   currents: Current[] = [];
   geysers: Geyser[] = [];
@@ -531,14 +485,7 @@ export class Interactives {
   /** add a hazard/current/geyser mesh group */
   addMesh(o: THREE.Object3D) { this.group.add(o); }
 
-  tagCounts(): [number, number] {
-    let a = 0, b = 0;
-    for (const t of this.tags) { if (t.owner === 0) a++; else if (t.owner === 1) b++; }
-    return [a, b];
-  }
-
   reset() {
-    for (const t of this.tags) t.setOwner(-1);
     for (const p of this.powers) { p.take(); p.cooldown = 4 + Math.random() * 3; }
   }
 
@@ -546,7 +493,6 @@ export class Interactives {
     for (const b of this.boosts) b.update(t);
     for (const p of this.pads) p.update(dt, t);
     for (const p of this.powers) p.update(dt, t);
-    for (const g of this.tags) g.update(dt, t);
     for (const d of this.drones) d.update(dt, t);
     for (const c of this.currents) c.update(dt);
     for (const g of this.geysers) g.update(dt, t);
@@ -566,11 +512,6 @@ export class Interactives {
         if (!w.type || s.state === 'stun') continue;
         v.set(p.x, p.y + 0.9, p.z);
         if (v.distanceTo(w.itemPos) < 1.25) hooks.power(s, w.take()!, w.itemPos);
-      }
-      for (const g of this.tags) {
-        if (g.owner === s.team) continue;
-        v.set(p.x, p.y + 0.9, p.z);
-        if (v.distanceTo(g.pos) < 1.6 && this.ready(g, s, 0.5, t)) { g.setOwner(s.team); hooks.tag(g, s); }
       }
       if (this.wind?.active && !s.grounded && s.state !== 'grind' && s.state !== 'dunk' && s.state !== 'hang') {
         s.vel.x += this.wind.dir.x * this.wind.strength * dt; s.vel.z += this.wind.dir.z * this.wind.strength * dt;

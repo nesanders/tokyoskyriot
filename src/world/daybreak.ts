@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { World, Box, Kicker, WallPanel } from './collision';
 import { Batcher } from './batcher';
 import { Arena, Kit, addQuarterPipe, addKicker, addRails, addFunbox, addHoops, rampArt, RailDef } from './kit';
-import { Interactives, BoostRing, LaunchPad, PowerSpawner, TagSpot, Drone, glow } from './interactive';
+import { Interactives, BoostRing, LaunchPad, PowerSpawner, Drone, glow } from './interactive';
 import { toon, inked } from '../render/toon';
 import { courtTexture, toTexture, canvas, graffitiPiece, concreteTexture } from '../render/textures';
 import { makeSky, DAWN } from '../render/sky';
@@ -148,14 +148,8 @@ export function buildDaybreakArena(): Arena {
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) inter.add(inter.pads, new LaunchPad(new THREE.Vector3(sx * 16.6, 0, sz * 8.2)));
   for (const [x, z] of [[0, 10.5], [0, -10.5], [-20.5, 11], [20.5, -11]]) inter.add(inter.boosts, new BoostRing(new THREE.Vector3(x, 0, z)));
   [[-6, 4], [6, -4], [-20, -7.5], [20, 7.5]].forEach(([x, z], i) => inter.add(inter.powers, new PowerSpawner(new THREE.Vector3(x, 0, z), 4 + i * 2)));
-  inter.add(inter.tags, new TagSpot('HILLTOP W', new THREE.Vector3(-13, TH + 1.0, 23.3), 1100));
-  inter.add(inter.tags, new TagSpot('HILLTOP E', new THREE.Vector3(13, TH + 1.0, 23.3), 1110));
-  inter.add(inter.tags, new TagSpot('TERRACE W', new THREE.Vector3(-24, TH + 1.0, -17.2), 1120));
-  inter.add(inter.tags, new TagSpot('TERRACE E', new THREE.Vector3(24, TH + 1.0, -17.2), 1130));
   // the morning delivery van works the terrace road
   inter.add(inter.drones, new Drone([new THREE.Vector3(-33, TH, -22.4), new THREE.Vector3(33, TH, -22.4)], 6, false, 'truck'));
-  // a camera drone sweeps the hill bank
-  inter.add(inter.drones, new Drone([new THREE.Vector3(-24, TH + 1.6, 18.8), new THREE.Vector3(24, TH + 1.6, 18.8)], 3.2));
   group.add(inter.group);
 
   const hoops = addHoops(k, rimX, COLORS.teamA.main, COLORS.teamB.main);

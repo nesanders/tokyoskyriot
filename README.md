@@ -64,17 +64,18 @@ block too.
 | **Matsuri Shrine** | Festival night with lanterns and fireworks | Stone stair terraces with stair rails, giant torii whose beams are rails, taiko drums (bigger launch **on the beat**), kagura stages, parade float | Matsuri Breaks |
 | **Harbor Shotengai** | Old harbor-town shopping street at golden evening | Wall-ride every shopfront, grind the shop awnings and curb rails, seawall bowls, planters and plank ramps, delivery truck barrelling down the cross street (watch the crossing lights) | Radio 88.8 |
 | **Cloudreach Isle** | Floating island of pagodas and cherry blossoms above a sea of clouds; waterfalls pour off it and off floating rocks, airships drift by | Petal-strewn grassy banks, updraft vents onto rock mesas, rope rails down to the hoops, vermilion bridge rail across the court between torii, **wind gusts** that push fliers and the ball, sky-skiff | Skyward Sails |
-| **Daybreak Heights** | Hillside town at sunrise: tiled roofs stacked up the slopes, power lines, a TV tower on the ridge, the valley in morning mist | Grassy hill bank with a stone staircase and three handrails, rideable retaining wall, two sloping streets up to a terrace road with a long guardrail grind, planter ledges, delivery van on the terrace, camera drone | Morning Slope |
+| **Daybreak Heights** | Hillside town at sunrise: tiled roofs stacked up the slopes, power lines, a TV tower on the ridge, the valley in morning mist | Grassy hill bank with a stone staircase and three handrails, rideable retaining wall, two sloping streets up to a terrace road with a long guardrail grind, planter ledges, delivery van on the terrace | Morning Slope |
 
-Pick a court from Quick Match or Free Skate. Shared builders live in `src/world/kit.ts`; each court has its own file
+Pick a court on the match setup screen. Shared builders live in `src/world/kit.ts`; each court has its own file
 (`arena.ts`, `canal.ts`, `shrine.ts`, `street.ts`, `isle.ts`, `daybreak.ts`, with shared scenery in `props.ts`) and is registered in `src/world/arenas.ts`.
 
 ## Crews
 
-Quick Match: pick a court, then your crew and the rival crew. The crew-select screen shows both lineups on
-court, each crew's perk and stat bars, and a map of Japan with the trip the visiting crew makes to the court.
+Quick Match opens one setup screen: your crew, the rival crew and the court. The court defaults to the rival's
+home (★) until you pick another. The screen shows both lineups on court, each crew's perk and stat bars, and a
+map of Japan with the trip the visiting crew makes to the court.
 
-![Crew select with the road-trip map](docs/screenshots/crew-select.jpg)
+![Match setup: crews, court and the road-trip map](docs/screenshots/crew-select.jpg)
 
 Each crew has its own uniform cut and body types, stat leanings and a **signature perk**. Every crew's stats
 add up to the same total, so picks change how a match plays rather than who is favoured.
@@ -99,10 +100,16 @@ The crews live in `src/game/teams.ts`, and the map in `src/ui/japanmap.ts`.
 - **Rails are solid** at body height: jump onto them, or glance one at speed for an auto-hop grind. High handrails can be skated under
 - **Rail ring** at centre court (open at both ends) and **funbox ledges**: chained grinds that transfer between rails
 - **Boost rings**: instant speed bursts
-- **Power-ups**: TURBO, MAGNET, FUNK, QUAKE
-- **Tag spots** (4): hold 3 for TERRITORY (+shooting accuracy, faster boost/funk)
-- **Patrol drones** behind the baselines knock skaters down and make carriers drop the ball
-- Trailing by 5+ gives a catch-up recharge bonus
+- **Power-ups**: TURBO (endless boost) and QUAKE (knocks back nearby rivals)
+- **One hazard or gimmick per court** (Skydeck's patrol drones, Canal's geyser and barges, Shrine's on-beat taiko and parade float,
+  Shotengai's delivery truck, Cloudreach's wind gusts and sky-skiff, Daybreak's delivery van)
+
+## Readability
+
+The game keeps one message on screen at a time. Banners are ranked (score and match flow, then blocks, stuffs and
+steals you were part of, then FUNK READY), and the small call line stays quiet while a banner is up. The trick feed
+shows only your latest trick and the banked combo total. In your first matches, short context tips on the bottom
+line teach the controls one at a time (Settings → REPLAY TIPS shows them again).
 
 ## Code map
 

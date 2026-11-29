@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { World, Box, QuarterPipe, Kicker, Rail, Surface, Funbox, WallPanel } from './collision';
-import { Interactives, BoostRing, LaunchPad, PowerSpawner, TagSpot, Drone } from './interactive';
+import { Interactives, BoostRing, LaunchPad, PowerSpawner, Drone } from './interactive';
 import { Batcher } from './batcher';
 import { Hoop } from './hoop';
 import { buildDressing, Jumbotron } from './dressing';
@@ -185,10 +185,6 @@ export function buildRooftopArena(): Arena {
   for (const [x, z] of [[0, 12.2], [0, -12.2], [-19.5, -12], [19.5, 12]]) inter.add(inter.boosts, new BoostRing(new THREE.Vector3(x, 0, z)));
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) inter.add(inter.pads, new LaunchPad(new THREE.Vector3(sx * 16.6, 0, sz * 8.2)));
   [[0, 6.4], [0, -6.4], [-15.5, 12.6], [15.5, -12.6]].forEach(([x, z], i) => inter.add(inter.powers, new PowerSpawner(new THREE.Vector3(x, 0, z), 4 + i * 2)));
-  inter.add(inter.tags, new TagSpot('NORTH COPING', new THREE.Vector3(0, H + 0.55, QZ + 4.65), 500));
-  inter.add(inter.tags, new TagSpot('SOUTH COPING', new THREE.Vector3(0, H + 0.55, -QZ - 4.65), 510));
-  inter.add(inter.tags, new TagSpot('WEST BOX', new THREE.Vector3(-9.5, 1.95, 12.2), 520));
-  inter.add(inter.tags, new TagSpot('EAST BOX', new THREE.Vector3(9.5, 1.95, -12.2), 530));
   inter.add(inter.drones, new Drone([new THREE.Vector3(-25.8, 1.35, -11), new THREE.Vector3(-25.8, 1.35, 11)], 3.0));
   inter.add(inter.drones, new Drone([new THREE.Vector3(25.8, 1.35, -11), new THREE.Vector3(25.8, 1.35, 11)], 3.0));
   group.add(inter.group);

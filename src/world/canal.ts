@@ -4,7 +4,7 @@ import { Batcher } from './batcher';
 import {
   Arena, Kit, addQuarterPipe, addKicker, addRails, addWallBoard, addHoops, rampArt, cylinderBetween, RailDef, graffitiMat,
 } from './kit';
-import { Interactives, BoostRing, LaunchPad, PowerSpawner, TagSpot, Drone, Current, Geyser, glow } from './interactive';
+import { Interactives, BoostRing, LaunchPad, PowerSpawner, Drone, Current, Geyser, glow } from './interactive';
 import { toon, inked } from '../render/toon';
 import { courtTexture, toTexture, neonSign, canvas, graffitiPiece, FONT_JP, FONT_BLOCK } from '../render/textures';
 import { makeSky, makeSkyline, NIGHT } from '../render/sky';
@@ -147,10 +147,6 @@ export function buildCanalArena(): Arena {
   for (const [x, z] of [[0, 9.5], [0, -9.5], [-19, 9], [19, -9]]) inter.add(inter.boosts, new BoostRing(new THREE.Vector3(x, 0, z)));
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) inter.add(inter.pads, new LaunchPad(new THREE.Vector3(sx * 16.6, 0, sz * 8.2), 1.1, 'grate'));
   [[-7, 5], [7, -5], [-19, -9], [19, 9]].forEach(([x, z], i) => inter.add(inter.powers, new PowerSpawner(new THREE.Vector3(x, 0, z), 4 + i * 2)));
-  inter.add(inter.tags, new TagSpot('WEST PIPE', new THREE.Vector3(-14, pipeY + 0.75, 0), 600));
-  inter.add(inter.tags, new TagSpot('EAST PIPE', new THREE.Vector3(14, pipeY + 0.75, 0), 610));
-  inter.add(inter.tags, new TagSpot('NORTH BANK', new THREE.Vector3(0, H + 0.55, QZ + dmax), 620));
-  inter.add(inter.tags, new TagSpot('SOUTH BANK', new THREE.Vector3(0, H + 0.55, -QZ - dmax), 630));
   inter.add(inter.drones, new Drone([new THREE.Vector3(-23, 0, 14.3), new THREE.Vector3(23, 0, 14.3)], 2.6, false, 'barge'));
   inter.add(inter.drones, new Drone([new THREE.Vector3(23, 0, -14.3), new THREE.Vector3(-23, 0, -14.3)], 2.6, false, 'barge'));
   group.add(inter.group);

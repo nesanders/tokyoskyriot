@@ -8,15 +8,15 @@ import { buildStreetArena } from './street';
 import { buildIsleArena } from './isle';
 import { buildDaybreakArena } from './daybreak';
 
-export interface ArenaInfo { id: string; name: string; blurb: string; build: () => Arena; }
+export interface ArenaInfo { id: string; name: string; short: string; blurb: string; build: () => Arena; }
 
 export const ARENAS: ArenaInfo[] = [
-  { id: 'skydeck', name: 'SHIBUYA SKYDECK', blurb: 'Golden-hour rooftop bowl • rail ring • wall boards • drones', build: buildRooftopArena },
-  { id: 'canal', name: 'CANAL UNDERPASS', blurb: 'Rainy night storm drain • giant banks • pipe gap rails • currents • geyser', build: buildCanalArena },
-  { id: 'shrine', name: 'MATSURI SHRINE', blurb: 'Festival night • torii beam rails • stair rails • taiko drums (hit them on the beat) • parade float', build: buildShrineArena },
-  { id: 'street', name: 'HARBOR SHOTENGAI', blurb: 'Evening shopping street • wall-ride the shopfronts • awning rails • seawall bowls • delivery truck on the cross street', build: buildStreetArena },
-  { id: 'isle', name: 'CLOUDREACH ISLE', blurb: 'Floating island above the clouds • grassy banks • updrafts onto rock mesas • rope rails • wind gusts • sky-skiff', build: buildIsleArena },
-  { id: 'daybreak', name: 'DAYBREAK HEIGHTS', blurb: 'Hillside town at sunrise • grassy bank and stair handrails • rideable retaining wall • sloping streets up to the terrace guardrail • delivery van', build: buildDaybreakArena },
+  { id: 'skydeck', name: 'SHIBUYA SKYDECK', short: 'SKYDECK', blurb: 'Golden-hour rooftop bowl • rail ring • wall boards • drones', build: buildRooftopArena },
+  { id: 'canal', name: 'CANAL UNDERPASS', short: 'CANAL', blurb: 'Rainy night storm drain • giant banks • pipe gap rails • currents • geyser', build: buildCanalArena },
+  { id: 'shrine', name: 'MATSURI SHRINE', short: 'SHRINE', blurb: 'Festival night • torii beam rails • stair rails • taiko drums (hit them on the beat) • parade float', build: buildShrineArena },
+  { id: 'street', name: 'HARBOR SHOTENGAI', short: 'SHOTENGAI', blurb: 'Evening shopping street • wall-ride the shopfronts • awning rails • seawall bowls • delivery truck on the cross street', build: buildStreetArena },
+  { id: 'isle', name: 'CLOUDREACH ISLE', short: 'CLOUDREACH', blurb: 'Floating island above the clouds • grassy banks • updrafts onto rock mesas • rope rails • wind gusts • sky-skiff', build: buildIsleArena },
+  { id: 'daybreak', name: 'DAYBREAK HEIGHTS', short: 'DAYBREAK', blurb: 'Hillside town at sunrise • grassy bank and stair handrails • rideable retaining wall • sloping streets up to the terrace guardrail • delivery van', build: buildDaybreakArena },
 ];
 
 // Arenas bake the current crews' colours and names into hoops, tag spots and signs, so the

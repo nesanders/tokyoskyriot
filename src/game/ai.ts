@@ -193,7 +193,7 @@ export class AIBrain {
 
     // dunk if the lane is open (bruisers go through people)
     const rimGuarded = defenders.some((o) => hDist(o.pos, hoop.rim) < 2.6 && o.state !== 'stun');
-    if (s.canDunk(g) && ((!inFront && !rimGuarded) || (s.def.role === 'bruiser' && Math.random() < 0.4) || Math.random() < 0.12)) { this.pressShoot = true; return; }
+    if (s.canDunk(g) && ((!inFront && !rimGuarded) || (s.def.role === 'bruiser' && Math.random() < 0.25) || Math.random() < 0.05)) { this.pressShoot = true; return; }
 
     // snipers love an open three
     if (s.def.role === 'sniper' && d > HOOP.threePointRadius && d < 9.8 && nearest > 2.0 && s.grounded && Math.random() < 0.7) { this.shoot(d, nearest); return; }
@@ -332,12 +332,11 @@ export class AIBrain {
         return;
       }
     }
-    // side quests: tag a nearby spot we don't own, or snag a power-up
+    // side quest: snag a nearby power-up
     this.sideQuestT -= 0.15;
     if (this.sideQuestT < 0) {
-      const tag = g.arena.inter.tags.find((tg) => tg.owner !== s.team && tg.pos.y < 2.5 && hDist(tg.pos, s.pos) < 11);
       const pw = g.arena.inter.powers.find((p) => p.type && hDist(p.pos, s.pos) < 9);
-      const goal = pw ? pw.pos : tag ? tag.pos : null;
+      const goal = pw ? pw.pos : null;
       if (goal) { this.target.copy(goal).setY(0); this.arrive = 0.2; this.boost = true; }
       if (!goal || hDist(s.pos, goal) < 0.8 || this.sideQuestT < -3) this.sideQuestT = rand(5, 10);
       else return;

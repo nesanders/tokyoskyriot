@@ -107,9 +107,6 @@ export class Skater {
   wallTime = 0;
   // power-ups + team buffs
   turboT = 0;
-  magnetT = 0;
-  /** multiplier on boost regen and style gains (territory, catch-up) */
-  regenMul = 1;
   padCd = 0;
   private prevYaw = 0;
   boosting = false;
@@ -157,7 +154,7 @@ export class Skater {
     const it = this.intent;
     const w = ctx.world;
     this.stealCd -= dt; this.catchCd -= dt; this.railCd -= dt; this.wallBonk -= dt; this.wallCd -= dt; this.padCd -= dt;
-    this.turboT -= dt; this.magnetT -= dt; this.blockCd -= dt;
+    this.turboT -= dt; this.blockCd -= dt;
     if (this.blockT > 0) { this.blockT -= dt; if (this.blockT <= 0 && !this.blockHit) this.blockCd = Math.max(this.blockCd, 0.45); }
     this.jumpBuffer = it.jumpPressed ? 0.12 : this.jumpBuffer - dt;
     this.wantBall -= dt;
@@ -214,8 +211,8 @@ export class Skater {
     // ---- meters
     if (this.turboT > 0) this.boost = 1;
     else if (this.boosting) this.boost = Math.max(0, this.boost - PHYS.boostDrain * (this.perk === 'slipstream' ? 0.6 : 1) * dt);
-    else if (this.state === 'grind' && this.perk === 'railrush') this.boost = Math.min(1, this.boost + PHYS.boostRegen * 1.6 * this.regenMul * dt);
-    else this.boost = Math.min(1, this.boost + PHYS.boostRegen * this.regenMul * dt);
+    else if (this.state === 'grind' && this.perk === 'railrush') this.boost = Math.min(1, this.boost + PHYS.boostRegen * 1.6 * dt);
+    else this.boost = Math.min(1, this.boost + PHYS.boostRegen * dt);
 
     // ---- combo banking
     const c = this.combo;
@@ -822,8 +819,8 @@ export class Skater {
     if (!c.active) return;
     const mult = 1 + Math.max(0, c.names.length - 1) * 0.5;
     const total = Math.round(c.points * mult);
-    this.boost = Math.min(1, this.boost + total * STYLE.boostPerPoint * this.regenMul);
-    this.funk = Math.min(1, this.funk + total * STYLE.funkPerPoint * this.regenMul);
+    this.boost = Math.min(1, this.boost + total * STYLE.boostPerPoint);
+    this.funk = Math.min(1, this.funk + total * STYLE.funkPerPoint);
     ctx.comboBanked(this, total, c.names.slice());
     c.active = false; c.names = []; c.points = 0; c.timer = 0;
   }

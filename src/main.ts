@@ -9,6 +9,7 @@ import type { Arena } from './world/kit';
 import { Game, Mode } from './game/game';
 import { TEAMS, Team, teamById, homeTeam, applyTeams, teamStats } from './game/teams';
 import { japanMap } from './ui/japanmap';
+import { Coach } from './ui/coach';
 import { CharacterModel } from './game/character';
 import type { AnimInput } from './game/anim';
 import { HUD } from './ui/hud';
@@ -36,6 +37,7 @@ function loadSettings(): Settings {
 }
 function saveSettings(s: Settings) { try { localStorage.setItem('skyriot.settings', JSON.stringify(s)); } catch { /* private mode */ } }
 const settings = loadSettings();
+const coach = new Coach((t) => hud.setHint(t));
 
 // ---------------------------------------------------------------------------
 // boot
@@ -142,20 +144,6 @@ function setArena(id: string) {
   renderer.compile(scene, menuCam);
 }
 
-function arenaMenu(mode: Mode) {
-  const items = ARENAS.map((a) => ({
-    label: a.name,
-    focus: () => setArena(a.id),
-    action: () => { settings.arena = a.id; saveSettings(settings); setArena(a.id); crewMenu(mode); },
-  }));
-  menu.show({
-    title: 'CHOOSE A COURT', subtitle: mode === 'match' ? 'QUICK MATCH • 3 v 3' : 'FREE SKATE', back: mainMenu,
-    items: [...items, { label: 'BACK', action: mainMenu }],
-    html: `<div class="arenablurb">${ARENAS.map((a) => `<div><b>${a.name}</b> — ${a.blurb}</div>`).join('')}</div>`,
-    startAt: Math.max(0, ARENAS.findIndex((a) => arenaKey(a.id) === arenaId)),
-  });
-}
-
 
 // ---------------------------------------------------------------------------
 // crew select: your crew and the rival, previewed as a live lineup on court
@@ -203,20 +191,36 @@ function crewCard(t: Team, label: string) {
     + `<div class="ch">HOME COURT: ${ARENAS.find((a) => a.id === t.home)?.name ?? ''}</div></div>`;
 }
 
+/**
+ * Match setup on one screen: your crew, the rival, and the court. The court follows the rival's
+ * home (your home in Free Skate) until the player picks one by hand.
+ */
 function crewMenu(mode: Mode) {
-  const court = settings.arena ?? 'skydeck';
-  if (!settings.rival || settings.rival === settings.team) settings.rival = homeTeam(court).id;
+  let courtAuto = true;
+  const autoCourt = () => (mode === 'match' ? rivalFor(teamById(settings.team)) : teamById(settings.team)).home;
+  const court = () => settings.arena ?? 'skydeck';
+  const followCourt = () => {
+    if (courtAuto && ARENAS.some((a) => a.id === autoCourt())) settings.arena = autoCourt();
+    setArena(court());
+  };
+  const courtName = () => ARENAS.find((a) => a.id === court())?.name ?? '';
+  const subText = () => `${mode === 'match' ? 'QUICK MATCH' : 'FREE SKATE'} • ${courtName()}`;
   const info = () => {
     const mine = teamById(settings.team);
     const rival = mode === 'match' ? rivalFor(mine) : null;
+    const a = ARENAS.find((x) => x.id === court());
     return `<div class="crews">${crewCard(mine, 'YOUR CREW')}${rival ? '<div class="vs">VS</div>' + crewCard(rival, 'RIVAL CREW') : ''}</div>`
-      + japanMap(mine, rival, court, TEAMS);
+      + `<div class="courtblurb"><b>${a?.name ?? ''}</b> ${a?.blurb ?? ''}</div>`
+      + japanMap(mine, rival, court(), TEAMS);
   };
   const refresh = () => {
+    followCourt();
     const mine = teamById(settings.team);
     showLineup(mine, mode === 'match' ? rivalFor(mine) : null);
     const el = menu.root.querySelector('.crewinfo');
     if (el) el.innerHTML = info();
+    const sub = menu.root.querySelector('.msub');
+    if (sub) sub.textContent = subText();
     saveSettings(settings);
   };
   const cycle = (k: 'team' | 'rival') => (d: number) => {
@@ -231,17 +235,25 @@ function crewMenu(mode: Mode) {
     } else settings.rival = TEAMS[i].id;
     refresh();
   };
+  const cycleCourt = (d: number) => {
+    courtAuto = false;
+    const i = Math.max(0, ARENAS.findIndex((a) => a.id === court()));
+    settings.arena = ARENAS[(i + d + ARENAS.length) % ARENAS.length].id;
+    refresh();
+  };
   const items = [
     { label: 'YOUR CREW', value: () => teamById(settings.team).short, change: cycle('team') },
     ...(mode === 'match' ? [{ label: 'RIVAL CREW', value: () => rivalFor(teamById(settings.team)).short, change: cycle('rival') }] : []),
+    { label: 'COURT', value: () => (courtAuto ? '★ ' : '') + (ARENAS.find((a) => a.id === court())?.short ?? ''), change: cycleCourt },
     { label: mode === 'match' ? 'TIP OFF' : 'SKATE', action: () => startGame(mode) },
-    { label: 'BACK', action: () => { clearLineup(); arenaMenu(mode); } },
+    { label: 'BACK', action: () => { clearLineup(); mainMenu(); } },
   ];
   menu.show({
-    title: 'PICK YOUR CREW', subtitle: ARENAS.find((a) => a.id === court)?.name, back: () => { clearLineup(); arenaMenu(mode); }, cls: 'crewsel',
-    items, html: `<div class="crewinfo">${info()}</div>`, startAt: mode === 'match' ? 2 : 1,
+    title: mode === 'match' ? 'MATCH SETUP' : 'FREE SKATE', subtitle: subText(), back: () => { clearLineup(); mainMenu(); }, cls: 'crewsel',
+    items, html: `<div class="crewinfo"></div>`, startAt: items.length - 2,
   });
   refresh();
+  menu.refresh();
 }
 
 function mainMenu() {
@@ -251,8 +263,8 @@ function mainMenu() {
   menu.show({
     title: `<span class="t0">${GAME_TITLE.split(' ')[0]}</span>${GAME_TITLE.split(' ').slice(1).join(' ')}`, subtitle: GAME_SUBTITLE, cls: 'main',
     items: [
-      { label: 'QUICK MATCH', action: () => arenaMenu('match') },
-      { label: 'FREE SKATE', action: () => arenaMenu('freeskate') },
+      { label: 'QUICK MATCH', action: () => crewMenu('match') },
+      { label: 'FREE SKATE', action: () => crewMenu('freeskate') },
       { label: 'HOW TO PLAY', action: () => howTo(mainMenu) },
       { label: 'SETTINGS', action: () => settingsMenu(mainMenu) },
     ],
@@ -289,21 +301,11 @@ ${keyboardDiagram()}
 <tr><td>Pause</td><td>Esc</td><td>P</td><td>Start</td><td>II</td></tr>
 </table>
 <div class="tips">
-<b>Style feeds the game.</b> Grind rails, catch big air off the quarter pipes and spin to build combos.
-Combos refill <b>BOOST</b> and charge <b>FUNK</b>. When FUNK is full your next shot or dunk is guaranteed and worth +1.<br/>
-Land jumps <i>straight</i>. Bail mid-spin and you drop the ball. Rails and kickers lead straight to the rim, so dunk from the air.<br/><br/>
-<b>The deck:</b> <b>launch pads</b> by each hoop fire you skyward, so press SHOOT in the air to dunk. Get airborne near the rim and your teammate throws an
-<b>ALLEY-OOP</b> (3 pts); with the ball, PASS to a flying teammate for the same. Skate fast beside the <b>wall-ride boards</b> and jump to ride them, then jump again to kick off.
-<b>Boost rings</b> give a burst of speed. <b>Rails are solid</b>: jump onto them, or brush one at speed to hop on automatically. The centre <b>rail ring</b> (open at both ends) and the funbox ledges chain grinds. Grab <b>power-ups</b>: TURBO (endless boost), MAGNET (steals and catches),
-FUNK (instant Funk), QUAKE (knocks back nearby rivals). Skate through the four <b>TAG</b> spots; hold three for <b>TERRITORY</b>, which boosts shooting and recharge.
-Watch out for the patrol <b>drones</b> behind the baselines. The trailing team recharges faster.<br/><br/>
-<b>Blocking:</b> on defence, press SHOOT without the ball to leap with both hands up. Time it to the shooter's release to swat the shot (<b>REJECTED!</b>), meet a dunker at the rim to <b>STUFF</b> it, or jump a passing lane to deflect a pass. Mistime it and you're stuck in the air for a moment.<br/><br/>
-<b>Crews:</b> after choosing a court, pick your crew and the rival with ◀ ▶, and see the trip on the map. Six crews, one from each court, each with its own look, stat leanings and a <b>signature perk</b>. Every crew is equally strong overall. Every court has its own track.<br/><br/>
-<b>Courts:</b> <b>Canal Underpass</b> has water <b>currents</b> that sweep you along the banks, high <b>pipe rails</b> across the court, and a centre <b>geyser</b> that erupts every few seconds (it throws the ball too).
-Dodge the trash barges. <b>Matsuri Shrine</b> has <b>taiko drums</b> that launch you much higher if you hit them <b>on the beat</b>; the giant <b>torii beams</b> are grind rails,
-and the stone stairs have handrails. Mind the parade float. <b>Harbor Shotengai</b>: every shopfront is wall-rideable and the awnings are rails, but get off the
-cross street when the crossing lights flash. <b>Cloudreach Isle</b>: ride the updrafts onto the mesas and watch for <b>wind gusts</b> bending your shots.
-<b>Daybreak Heights</b>: grind the stair handrails down the hill, ride the retaining wall, and climb the sloping streets to the terrace guardrail. Mind the delivery van up there.
+<b>Score:</b> hold SHOOT and release on the line. Near the rim, SHOOT dunks. Fly at the rim and a teammate lobs an <b>ALLEY-OOP</b> (3 pts).<br/>
+<b>Defend:</b> SHOOT without the ball <b>blocks</b>; time it to the release. STEAL swipes; BOOST into the carrier body-checks.<br/>
+<b>Style:</b> grind rails, ride walls, spin in the air. Combos refill <b>BOOST</b> and charge <b>FUNK</b>; a full FUNK makes your next shot a guaranteed +1. Land straight or you bail.<br/>
+<b>On court:</b> launch pads and boost rings, two power-ups (<b>TURBO</b> endless boost, <b>QUAKE</b> knocks rivals back), and one hazard or gimmick per court.<br/>
+<b>Crews:</b> six crews, each with a uniform, stat leanings and a <b>signature perk</b>. All are equally strong overall.
 </div>`;
 
 function howTo(back: () => void) {
@@ -329,6 +331,7 @@ function settingsMenu(back: () => void) {
       { label: 'MATCH LENGTH', value: () => `${LENGTHS[settings.length] / 60} MIN`, change: cyc('length', LENGTHS.length) },
       { label: 'MUSIC', value: () => '█'.repeat(settings.music) + '░'.repeat(10 - settings.music), change: vol('music') },
       { label: 'SFX', value: () => '█'.repeat(settings.sfx) + '░'.repeat(10 - settings.sfx), change: vol('sfx') },
+      { label: 'REPLAY TIPS', action: () => { coach.reset(); menu.show({ title: 'TIPS RESET', subtitle: 'tips will show again in your next match', items: [{ label: 'BACK', action: () => settingsMenu(back) }], back: () => settingsMenu(back) }); } },
       { label: 'INVERT CAMERA Y', value: () => (settings.invertY ? 'ON' : 'OFF'), change: () => { settings.invertY = !settings.invertY; apply(); } },
       { label: 'BACK', action: () => { apply(); back(); } },
     ],
@@ -401,9 +404,7 @@ function startGame(mode: Mode) {
   applyQuality();
   hud.show(true, mode === 'match');
   touch.show(input.lastDevice === 'touch');
-  hud.setHint(input.lastDevice === 'touch' ? '' : input.lastDevice === 'gamepad'
-    ? 'X shoot/block · B pass · A jump · Y steal · RT boost · RB trick'
-    : 'click / J shoot·block · right-click / K pass · E / L steal · SPACE jump · SHIFT / ; boost · Q / U trick');
+  coach.start();
   const tr = ALL_TRACKS.find((t) => t.id === arena.track) ?? MATCH_TRACKS[trackIdx++ % MATCH_TRACKS.length];
   music?.start(tr);
   hud.nowPlaying(tr.title, tr.artist);
@@ -474,6 +475,7 @@ function frame(now: number) {
       let n = 0;
       while (acc >= STEP && n < 4) { game.update(STEP); acc -= STEP; n++; input.consumeEdges(); }
       if (input.lastDevice === 'touch') touch.setShootLabel(game.ball.owner === game.human);
+      if (!game.paused) coach.update(n * STEP, game, input.lastDevice);
       if (acc > STEP * 4) acc = 0;
     }
     game.sync(dt);

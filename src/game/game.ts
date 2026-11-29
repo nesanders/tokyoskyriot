@@ -16,7 +16,7 @@ import type { AudioEngine } from '../audio/engine';
 import type { Sequencer, VoxCalls } from '../audio/sequencer';
 import { RADIO_888 } from '../audio/tracks';
 import { inked, toon } from '../render/toon';
-import type { InteractHooks, PowerType, TagSpot } from '../world/interactive';
+import type { InteractHooks, PowerType } from '../world/interactive';
 import { POWER_COLORS } from '../world/interactive';
 import { beatClock } from './anim';
 
@@ -141,7 +141,6 @@ export class Game implements GameCtx {
     this.possTeam = -1;
     this.overtime = false;
     this.arena.inter.reset();
-    this.o.hud.setTags(0, 0, this.arena.inter.tags.length);
     this.camera.snapBehind(this.human);
     if (this.o.mode === 'freeskate') {
       this.state = 'play';
@@ -188,7 +187,6 @@ export class Game implements GameCtx {
     if (perfect) err = 0.02 + contest * 0.08 + d * 0.002;
     if (funk) err = 0;
     if (s.isHuman) err *= 0.92;
-    if (this.territory(s.team)) err *= 0.8;
     const target = hoop.rim.clone();
     // aim error: depth (along shot direction) and lateral
     tmp.subVectors(hoop.rim, from).setY(0).normalize();
@@ -209,10 +207,10 @@ export class Game implements GameCtx {
     this.ball.shot = { shooter: s, team: s.team, points: (three ? 3 : 2) + (funk ? 1 : 0), funk, dunk: false, t: 0, hoop, quality, blockable: true };
     this.ball.funkGlow = funk ? 1 : 0;
     if (s.isHuman) {
-      if (funk) { this.o.hud.call('FUNK SHOT!'); this.o.overlay.doFlash('#ff2ee0', 0.35); }
-      else if (perfect) this.o.hud.call('PERFECT!');
-      else if (quality > 0.75) this.o.hud.call('GOOD');
-      else this.o.hud.call(quality > 0.4 ? 'OKAY…' : 'BRICK?!');
+      if (funk) { this.o.hud.call('FUNK SHOT!', 1); this.o.overlay.doFlash('#ff2ee0', 0.35); }
+      else if (perfect) this.o.hud.call('PERFECT!', 1);
+      else if (quality > 0.75) this.o.hud.call('GOOD', 1);
+      else this.o.hud.call(quality > 0.4 ? 'OKAY…' : 'BRICK?!', 1);
     }
     this.sfx('shoot', s.pos);
     if (funk) this.o.music?.stinger([{ s: this.calls.funkShot }, { s: 'orch', ch: 'brass', at: 0 }], 1);
@@ -258,7 +256,7 @@ export class Game implements GameCtx {
     this.camera.shake(0.12, 0.2);
     this.o.input.rumble(0.6, 120);
     this.particles.burst(at, 14, SPARK, 4, 0.5, 6);
-    if (o.isHuman || s.isHuman) this.o.hud.call(o.isHuman ? 'REJECTED!' : `BLOCKED BY ${o.name}!`);
+    if (o.isHuman || s.isHuman) this.defPlay(o, 'REJECTED!', `${o.name} blocks ${s.name}`);
   }
 
   pass(s: Skater, target: Skater | null) {
@@ -310,11 +308,10 @@ export class Game implements GameCtx {
     const v = new THREE.Vector3((aim.x - from.x) / T, (aim.y - from.y + 0.5 * g * T * T) / T, (aim.z - from.z) / T);
     this.ball.release(v, from);
     this.ball.pass = { from: s, to: target, t: 0, oop };
-    if (oop && (s.isHuman || target.isHuman)) this.o.hud.call('OOP!');
+    if (oop && (s.isHuman || target.isHuman)) this.o.hud.call('OOP!', 1);
     s.shootT = -1;
     s.model.animator.trigger('pass');
     this.sfx('pass', s.pos);
-    if (s.isHuman) this.o.hud.call(`→ ${target.name}`);
   }
 
   trySteal(s: Skater) {
@@ -324,14 +321,13 @@ export class Game implements GameCtx {
     if (b.owner && b.owner.team !== s.team && this.inboundProtect <= 0) {
       const c = b.owner;
       const d = hDist(c.pos, s.pos);
-      if (d > BALL.stealRange * (s.magnetT > 0 ? 1.4 : 1) * (s.perk === 'lockdown' ? 1.3 : 1) || Math.abs(c.pos.y - s.pos.y) > 1.6) return;
+      if (d > BALL.stealRange * (s.perk === 'lockdown' ? 1.3 : 1) || Math.abs(c.pos.y - s.pos.y) > 1.6) return;
       let p = 0.34 * s.def.stats.defense / c.def.stats.handling;
       if (s.perk === 'lockdown') p += 0.1;
       if (c.perk === 'lockdown') p *= 0.8;
       if (c.shooting) p += 0.22;
       if (c.state === 'grind' || c.state === 'dunk') p *= 0.4;
       if (s.isHuman) p += 0.12;
-      if (s.magnetT > 0) p += 0.25;
       if (c.isHuman) p *= 0.75;
       // steals from behind are harder
       tmp.set(Math.sin(c.facing), 0, Math.cos(c.facing));
@@ -343,7 +339,7 @@ export class Game implements GameCtx {
         this.possessionChange(s.team);
         this.style(s, 'STEAL!', 150);
         this.sfx('steal', s.pos);
-        if (s.isHuman || c.isHuman) this.o.hud.call(s.isHuman ? 'STEAL!' : `${s.name} STEALS!`);
+        if (s.isHuman || c.isHuman) this.defPlay(s, 'STEAL!', `${s.name} picks ${c.name}'s pocket`);
       }
     }
   }
@@ -391,7 +387,7 @@ export class Game implements GameCtx {
           this.style(d, 'STUFFED!', 250);
           this.sfx('block', s.pos);
           this.camera.shake(0.2, 0.25);
-          if (d.isHuman || s.isHuman) this.o.hud.call(d.isHuman ? 'STUFFED!' : `STUFFED BY ${d.name}!`);
+          if (d.isHuman || s.isHuman) this.defPlay(d, 'STUFFED!', `${d.name} denies ${s.name}`);
           return true;
         }
       }
@@ -408,10 +404,16 @@ export class Game implements GameCtx {
     s.shootT = -1;
   }
 
+  /** A block, stuff or steal the player was part of: a priority-2 banner in the defender's colours. */
+  private defPlay(by: Skater, text: string, sub: string) {
+    const col = by.team === 0 ? COLORS.teamA.css : COLORS.teamB.css;
+    this.o.hud.announce(text, col, sub, 2);
+  }
+
   callForBall(s: Skater) {
     this.callRequest = s;
     this.callTime = this.time;
-    this.o.hud.call('HEY! PASS IT!');
+    this.o.hud.call('HEY! PASS IT!', 1);
     this.o.audio?.fx(this.calls.callBall, 0.7, 1);
   }
 
@@ -428,7 +430,7 @@ export class Game implements GameCtx {
     if (points > 0) this.o.audio?.fx('ding', 0.4, 1 + Math.min(1, names.length * 0.12));
     if (s.funk >= 1 && !s.userFunkAnnounced) {
       s.userFunkAnnounced = true;
-      this.o.hud.announce('FUNK READY', '#ff2ee0', 'next shot is a guaranteed +1');
+      this.o.hud.announce('FUNK READY', '#ff2ee0', 'next shot is a guaranteed +1', 1);
       this.o.music?.stinger([{ s: this.calls.funkReady }, { s: 'scr3', ch: 'fx', at: 4 }]);
     }
     if (s.funk < 1) s.userFunkAnnounced = false;
@@ -477,11 +479,6 @@ export class Game implements GameCtx {
 
   // ---------------------------------------------------------------------------
 
-  territory(team: number): boolean {
-    const c = this.arena.inter.tagCounts();
-    return c[team] >= 3;
-  }
-
   private hooks: InteractHooks = {
     canAct: () => this.state === 'play' && !this.paused,
     boost: (s, at) => {
@@ -514,7 +511,7 @@ export class Game implements GameCtx {
       this.o.audio?.fx('whoosh', 0.6, 1.3);
       if (onBeat) {
         s.addTrick(this, 'ON BEAT!', 220);
-        if (s.isHuman) { this.o.hud.call('ON BEAT!'); this.o.overlay.doFlash('#ffd27a', 0.2); }
+        if (s.isHuman) { this.o.hud.call('ON BEAT!', 1); this.o.overlay.doFlash('#ffd27a', 0.2); }
       }
       if (s.isHuman) this.camera.shake(onBeat ? 0.2 : 0.12, 0.2);
     },
@@ -529,16 +526,15 @@ export class Game implements GameCtx {
       s.addTrick(this, wind ? 'UPDRAFT' : 'GEYSER', 120);
       this.particles.burst(at, 30, wind ? [new THREE.Color(0xffffff), new THREE.Color(0xc8f0ff)] : [new THREE.Color(0x9ff4ff), new THREE.Color(0xffffff)], 7, 0.8, 9);
       this.o.audio?.fx('whoosh', 0.8, 0.7);
-      if (s.isHuman) { this.camera.shake(0.18, 0.25); this.o.hud.call(wind ? 'UPDRAFT!' : 'GEYSER!'); }
+      if (s.isHuman) this.camera.shake(0.18, 0.25);
     },
     power: (s, type, at) => this.applyPower(s, type, at),
-    tag: (spot, s) => this.onTag(spot, s),
     droneHit: (s, dir) => {
       if (this.ball.owner === s) this.fumble(s, dir);
       s.knock(this, dir, 7);
       s.model.animator.trigger('bail');
       this.sfx('check', s.pos);
-      if (s.isHuman) { this.o.hud.call('ZAPPED BY THE DRONE!'); this.camera.shake(0.2, 0.25); }
+      if (s.isHuman) { this.o.hud.call('ZAPPED!', 1); this.camera.shake(0.2, 0.25); }
     },
   };
 
@@ -548,8 +544,6 @@ export class Game implements GameCtx {
     this.o.audio?.fx('ding', 0.6, 1.4);
     switch (type) {
       case 'TURBO': s.turboT = 7; break;
-      case 'MAGNET': s.magnetT = 8; break;
-      case 'FUNK': s.funk = 1; s.boost = 1; break;
       case 'QUAKE': {
         this.camera.shake(0.35, 0.4);
         this.o.audio?.fx('orch', 0.6, 0.6);
@@ -566,25 +560,11 @@ export class Game implements GameCtx {
       }
     }
     if (s.isHuman) {
-      this.o.hud.call(`${type}!`);
+      this.o.hud.call(`${type}!`, 1);
       this.o.hud.power(type, POWER_COLORS[type]);
       this.powerFlashT = this.time;
-    } else if (s.team === 0) this.o.hud.call(`${s.name}: ${type}`);
+    }
     this.arena.jumbo?.flash(`${s.name} ${type}!`);
-  }
-
-  private onTag(spot: TagSpot, s: Skater) {
-    s.addTrick(this, 'TAG!', 150);
-    this.o.audio?.fx('swish', 0.7, 0.8);
-    this.o.audio?.fx('scr4', 0.4, 1.2);
-    this.particles.burst(spot.pos, 25, [new THREE.Color(s.team === 0 ? COLORS.teamA.main : COLORS.teamB.main), new THREE.Color(0xffffff)], 5, 0.8, 3);
-    const [a, b] = this.arena.inter.tagCounts();
-    this.o.hud.setTags(a, b, this.arena.inter.tags.length);
-    const terr = (s.team === 0 ? a : b) === 3;
-    if (terr) {
-      this.o.hud.announce('TERRITORY!', s.team === 0 ? COLORS.teamA.css : COLORS.teamB.css, `${s.team === 0 ? COLORS.teamA.short : COLORS.teamB.short} own the deck • shots + boost up`);
-      this.arena.jumbo?.flash(`${s.team === 0 ? COLORS.teamA.short : COLORS.teamB.short} TERRITORY`);
-    } else if (s.isHuman || s.team === 0) this.o.hud.call(`TAGGED ${spot.name}`);
   }
 
   markOf(s: Skater): Skater | null { return this.marks.get(s) ?? null; }
@@ -704,11 +684,6 @@ export class Game implements GameCtx {
       if (gy.look === 'wind') continue;
       if (gy.active && b.free && Math.hypot(b.pos.x - gy.pos.x, b.pos.z - gy.pos.z) < gy.r && b.pos.y < 2.5 && b.vel.y < 6) b.vel.y = 13 + Math.random() * 3;
     }
-    // team buffs: territory (3+ tags) and a catch-up boost for the trailing side
-    for (const s of this.skaters) {
-      const behind = this.o.mode === 'match' ? this.score[1 - s.team] - this.score[s.team] : 0;
-      s.regenMul = 1 + (this.territory(s.team) ? 0.8 : 0) + (behind >= 5 ? 0.4 : 0);
-    }
 
     // --- ball
     const ball = this.ball;
@@ -795,7 +770,6 @@ export class Game implements GameCtx {
     hud.setPossession(this.ball.owner ? this.ball.owner.team : -1);
     hud.setMeters(h.boost, h.funk);
     if (h.turboT > 0) hud.power('TURBO', POWER_COLORS.TURBO, h.turboT / 7);
-    else if (h.magnetT > 0) hud.power('MAGNET', POWER_COLORS.MAGNET, h.magnetT / 8);
     else if (!this.powerFlashT || this.time - this.powerFlashT > 1.2) hud.power(null);
     if (h.shooting) {
       h.model.root.updateMatrixWorld();
@@ -841,7 +815,7 @@ export class Game implements GameCtx {
             this.style(hit, 'BODY CHECK!', 120);
             this.sfx('check', vic.pos);
             this.camera.shake(0.15, 0.2);
-            if (hit.isHuman || vic.isHuman) this.o.hud.call(hit.isHuman ? 'BODY CHECK!' : `CHECKED BY ${hit.name}!`);
+            if (hit.isHuman || vic.isHuman) this.o.hud.call(hit.isHuman ? 'BODY CHECK!' : `CHECKED BY ${hit.name}!`, 1);
           }
         }
       }
@@ -862,7 +836,7 @@ export class Game implements GameCtx {
           s.blockHit = true;
           this.style(s, 'DEFLECTED!', 120);
           this.sfx('block', b.pos, 0.7);
-          if (s.isHuman) this.o.hud.call('DEFLECTED!');
+          if (s.isHuman) this.o.hud.call('DEFLECTED!', 1);
           return;
         }
       }
@@ -878,7 +852,7 @@ export class Game implements GameCtx {
         b.funkGlow = 0;
         this.style(s, 'REJECTED!', 200);
         this.sfx('block', b.pos);
-        if (s.isHuman || shot.shooter.isHuman) this.o.hud.call(s.isHuman ? 'REJECTED!' : `BLOCKED BY ${s.name}!`);
+        if (s.isHuman || shot.shooter.isHuman) this.defPlay(s, 'REJECTED!', `${s.name} blocks ${shot.shooter.name}`);
         return;
       }
     }
@@ -899,7 +873,6 @@ export class Game implements GameCtx {
       const hd = hDist(s.pos, b.pos);
       let r: number = BALL.pickupRadius;
       if (b.pass) r = b.pass.to === s ? BALL.catchRadius * (b.pass.oop ? 1.35 : 1) : s.team !== b.pass.from.team ? 0.8 : 0.9;
-      if (s.magnetT > 0) r *= 1.6;
       if (hd < r && vert < 1.3 && vert > -1.5) {
         const d = hd + Math.abs(vert) * 0.5;
         if (d < bd) { bd = d; best = s; }
@@ -917,11 +890,11 @@ export class Game implements GameCtx {
         best.startDunk(this, 'ALLEY-OOP');
         this.style(oopFrom, 'OOP ASSIST', 250);
         this.o.music?.stinger([{ s: this.calls.oop }], 1);
-        if (best.isHuman || oopFrom.isHuman) this.o.hud.call('ALLEY-OOP!');
+        if (best.isHuman || oopFrom.isHuman) this.o.hud.call('ALLEY-OOP!', 1);
       }
       if (intercepted) {
         this.style(best, 'INTERCEPT!', 140);
-        if (best.isHuman) this.o.hud.call('INTERCEPTED!');
+        if (best.isHuman) this.o.hud.call('INTERCEPTED!', 1);
       } else if (wasLoose && best.isHuman) this.o.audio?.fx('blipHi', 0.25);
       if (!best.isHuman && best.team === 0 && this.callRequest && this.time - this.callTime < 1.2) {
         /* AI will pass on next think */

@@ -25,7 +25,6 @@ export class HUD {
   private callout: HTMLElement;
   private lastA = -1; private lastB = -1;
   private board: HTMLElement;
-  private tagsA: HTMLElement; private tagsB: HTMLElement;
   private nameA!: HTMLElement; private nameB!: HTMLElement;
   private powerEl: HTMLElement; private powerFill: HTMLElement; private powerName: HTMLElement;
 
@@ -45,7 +44,6 @@ export class HUD {
     this.nameA = el('div', 'tname', ta, COLORS.teamA.short);
     this.scoreA = el('div', 'tscore', ta, '0');
     this.possA = el('div', 'poss', ta, '●');
-    this.tagsA = el('div', 'tags tags-a', board);
     const mid = el('div', 'clockbox', board);
     this.clock = el('div', 'clock', mid, '3:00');
     this.shot = el('div', 'shotclock', mid, '20');
@@ -53,7 +51,6 @@ export class HUD {
     this.possB = el('div', 'poss', tb, '●');
     this.scoreB = el('div', 'tscore', tb, '0');
     this.nameB = el('div', 'tname', tb, COLORS.teamB.short);
-    this.tagsB = el('div', 'tags tags-b', board);
 
     const meters = el('div', 'meters', this.root);
     const bm = el('div', 'meter boost', meters);
@@ -102,11 +99,6 @@ export class HUD {
     this.shot.textContent = String(Math.max(0, Math.ceil(t)));
     this.shot.classList.toggle('low', t < 5);
   }
-  setTags(a: number, b: number, total = 4) {
-    const pips = (n: number) => Array.from({ length: total }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
-    this.tagsA.innerHTML = pips(a); this.tagsB.innerHTML = pips(b);
-    this.tagsA.classList.toggle('terr', a >= 3); this.tagsB.classList.toggle('terr', b >= 3);
-  }
   /** show a power-up badge; `frac` (0..1) drives the timer bar */
   power(type: string | null, color = 0xffffff, frac = 1) {
     if (!type) { this.powerEl.classList.add('hidden'); return; }
@@ -140,27 +132,45 @@ export class HUD {
     this.meterFill.classList.toggle('perfect', err < win);
   }
 
-  trick(text: string, pts: number) {
-    const t = el('div', 'trick', this.tricks, `${text}${pts > 0 ? ` <b>+${pts}</b>` : ''}`);
-    while (this.tricks.children.length > 4) this.tricks.firstChild!.remove();
-    setTimeout(() => t.remove(), 1600);
+  /** The latest trick only: one line that replaces itself, not a scrolling feed. */
+  trick(text: string, _pts: number) {
+    this.tricks.innerHTML = '';
+    const t = el('div', 'trick', this.tricks, text);
+    setTimeout(() => t.remove(), 1400);
   }
 
+  /** Banked combo: just the total (and the chain length). */
   combo(names: string[], total: number) {
     if (total <= 0) return;
-    this.comboEl.innerHTML = `<div class="cnames">${names.slice(-4).join(' + ')}</div><div class="ctotal">${names.length > 1 ? `${names.length}x COMBO ` : ''}${total}</div>`;
+    this.tricks.innerHTML = '';
+    this.comboEl.innerHTML = `<div class="ctotal">${names.length > 1 ? `${names.length}x COMBO ` : ''}${total}</div>`;
     this.bump(this.comboEl);
   }
 
-  announce(text: string, color = '#ffd400', sub = '') {
+  // One message at a time. Banners (announce) outrank calls; a banner only replaces a showing
+  // banner of equal or lower priority. Priorities: 3 score / match flow, 2 big defensive plays,
+  // 1 meter news (FUNK READY). Calls: 1 your own action, 0 ambient news.
+  private bannerUntil = 0; private bannerPrio = -1;
+  private callUntil = 0; private callPrio = -1;
+
+  announce(text: string, color = '#ffd400', sub = '', prio = 3) {
+    const now = performance.now();
+    if (now < this.bannerUntil && prio < this.bannerPrio) return;
+    this.bannerUntil = now + 1500; this.bannerPrio = prio;
     this.announceEl.innerHTML = `<div class="atext" style="--c:${color}">${text}</div>${sub ? `<div class="asub">${sub}</div>` : ''}`;
     this.announceEl.classList.remove('go');
     void this.announceEl.offsetWidth;
     this.announceEl.classList.add('go');
+    this.callout.classList.remove('go');
+    this.callUntil = 0;
   }
 
-  /** small text near the top, e.g. "PASS!" calls */
-  call(text: string) {
+  /** small text near the top, e.g. shot feedback. Dropped while a banner is up. */
+  call(text: string, prio = 0) {
+    const now = performance.now();
+    if (now < this.bannerUntil) return;
+    if (now < this.callUntil && prio < this.callPrio) return;
+    this.callUntil = now + 900; this.callPrio = prio;
     this.callout.textContent = text;
     this.callout.classList.remove('go');
     void this.callout.offsetWidth;

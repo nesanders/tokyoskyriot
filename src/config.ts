@@ -48,8 +48,8 @@ export const HOOP = {
   boardWidth: 1.8,
   boardHeight: 1.05,
   boardOffset: 0.42, // rim centre -> board face
-  dunkRangeGround: 3.9,
-  dunkRangeAir: 5.6,
+  dunkRangeGround: 3.3,
+  dunkRangeAir: 4.9,
   threePointRadius: 7.2,
 };
 
