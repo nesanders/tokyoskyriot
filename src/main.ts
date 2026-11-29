@@ -159,7 +159,7 @@ Combos refill <b>BOOST</b> and charge <b>FUNK</b>. When FUNK is full your next s
 Land jumps <i>straight</i>. Bail mid-spin and you drop the ball. Rails and kickers lead straight to the rim, so dunk from the air.<br/><br/>
 <b>The deck:</b> <b>launch pads</b> by each hoop fire you skyward, so press SHOOT in the air to dunk. Get airborne near the rim and your teammate throws an
 <b>ALLEY-OOP</b> (3 pts); with the ball, PASS to a flying teammate for the same. Skate fast beside the <b>wall-ride boards</b> and jump to ride them, then jump again to kick off.
-<b>Boost rings</b> give a burst of speed. The centre <b>rail ring</b> and the funbox ledges chain grinds. Grab <b>power-ups</b>: TURBO (endless boost), MAGNET (steals and catches),
+<b>Boost rings</b> give a burst of speed. <b>Rails are solid</b>: jump onto them, or brush one at speed to hop on automatically. The centre <b>rail ring</b> (open at both ends) and the funbox ledges chain grinds. Grab <b>power-ups</b>: TURBO (endless boost), MAGNET (steals and catches),
 FUNK (instant Funk), QUAKE (knocks back nearby rivals). Skate through the four <b>TAG</b> spots; hold three for <b>TERRITORY</b>, which boosts shooting and recharge.
 Watch out for the patrol <b>drones</b> behind the baselines. The trailing team recharges faster.
 </div>`;

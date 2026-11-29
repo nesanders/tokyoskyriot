@@ -237,10 +237,25 @@ export class Game implements GameCtx {
     const from = this.ball.pos.clone();
     const dist = from.distanceTo(target.pos);
     const oop = target === oopMate;
-    const T = Math.max(0.22, dist / (BALL.passSpeed * (oop ? 1.15 : 1)));
-    const aim = target.pos.clone().addScaledVector(target.vel, T * 0.9);
-    if (oop) aim.y = target.pos.y + target.vel.y * T - 0.5 * PHYS.gravity * T * T + 1.6;
-    else aim.y = Math.max(aim.y, this.world.groundAt(aim.x, aim.z)) + 1.25;
+    const ps = BALL.passSpeed * (oop ? 1.15 : 1);
+    // lead the receiver, solving flight time against the lead point so the ball never outruns pass speed
+    // long passes get zip rather than hang time (no moonshot lobs across the deck)
+    const flight = (d: number) => { const t = Math.max(0.22, d / ps); return t > 0.95 ? Math.max(0.95, d / 27) : t; };
+    let T = flight(dist);
+    const aim = new THREE.Vector3();
+    for (let k = 0; k < 3; k++) {
+      aim.copy(target.pos).addScaledVector(target.vel, T * 0.9);
+      T = flight(Math.hypot(aim.x - from.x, aim.z - from.z));
+    }
+    aim.copy(target.pos).addScaledVector(target.vel, T * 0.9);
+    // keep the lead point inside the arena (outside it the height field is a tall wall)
+    const W = this.world;
+    aim.x = clamp(aim.x, W.minX + 1, W.maxX - 1);
+    aim.z = clamp(aim.z, W.minZ + 1, W.maxZ - 1);
+    // vertical lead: grounded receivers stay at their height, flyers follow a ballistic arc
+    const ground = Math.min(this.world.groundAt(aim.x, aim.z), target.pos.y + 1);
+    const flyY = target.grounded ? target.pos.y : target.pos.y + target.vel.y * T - 0.5 * PHYS.gravity * T * T;
+    aim.y = Math.max(flyY, ground) + (oop ? 1.6 : 1.25);
     const g = PHYS.ballGravity;
     const v = new THREE.Vector3((aim.x - from.x) / T, (aim.y - from.y + 0.5 * g * T * T) / T, (aim.z - from.z) / T);
     this.ball.release(v, from);
@@ -622,7 +637,7 @@ export class Game implements GameCtx {
     // dead ball: loose for too long (stuck on a deck, etc.) -> turnover to the other team
     if (o.mode === 'match' && this.state === 'play' && ball.free) {
       this.looseT += dt;
-      if (this.looseT > 6) {
+      if (this.looseT > 7) {
         this.looseT = 0;
         o.hud.announce('DEAD BALL', '#ffffff', 'turnover');
         this.nextInbound = ball.lastTeam >= 0 ? 1 - ball.lastTeam : (Math.random() < 0.5 ? 0 : 1);

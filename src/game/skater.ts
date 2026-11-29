@@ -359,6 +359,46 @@ export class Skater {
         this.land(ctx, -vn);
       } else p.set(nx, ny, nz);
     }
+    if (this.state !== 'grind') this.collideRails(ctx);
+  }
+
+  /**
+   * Rails are solid at body height: you bonk off and slide along them unless you jump on.
+   * Hitting one at a shallow angle with speed auto-hops you onto it (grind assist).
+   */
+  private collideRails(ctx: GameCtx) {
+    const p = this.pos, v = this.vel;
+    const R = PHYS.skaterRadius * 0.85;
+    for (const r of ctx.world.rails) {
+      if (r.kind === 'coping') continue;
+      const ax = r.a.x, az = r.a.z, bx = r.b.x - ax, bz = r.b.z - az;
+      const l2 = bx * bx + bz * bz;
+      if (l2 < 1e-6) continue;
+      const t = clamp(((p.x - ax) * bx + (p.z - az) * bz) / l2, 0, 1);
+      const cx = ax + bx * t, cz = az + bz * t;
+      let nx = p.x - cx, nz = p.z - cz;
+      const d = Math.hypot(nx, nz);
+      if (d >= R) continue;
+      const ry = r.a.y + (r.b.y - r.a.y) * t;
+      const above = ry - p.y; // rail height relative to the feet
+      if (above < 0.1 || above > 1.7) continue; // over it (grind/landing) or under a high rail
+      if (d > 1e-4) { nx /= d; nz /= d; } else { nx = -bz; nz = bx; const ln = Math.hypot(nx, nz); nx /= ln; nz /= ln; }
+      const vn = v.x * nx + v.z * nz;
+      const hs = hLen(v);
+      // grind assist: glancing contact with a low rail at speed
+      const along = Math.abs(v.x * r.dir.x + v.z * r.dir.z);
+      if (this.grounded && above < 1.05 && hs > 6 && along > hs * 0.82 && t > 0.03 && t < 0.97 && this.railCd <= 0 && !this.shooting) {
+        this.grounded = false;
+        this.startGrind(r, t * r.len, ctx);
+        p.y = ry;
+        return;
+      }
+      p.x = cx + nx * R; p.z = cz + nz * R;
+      if (vn < 0) {
+        v.x -= nx * vn * 1.25; v.z -= nz * vn * 1.25; // slide along, with a little kick back
+        this.bonk(ctx, -vn * 1.2);
+      }
+    }
   }
 
   private bonk(ctx: GameCtx, impact: number) {

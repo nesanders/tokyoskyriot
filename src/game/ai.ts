@@ -69,7 +69,7 @@ export class AIBrain {
       const dx = this.target.x - s.pos.x, dz = this.target.z - s.pos.z;
       const dl = Math.hypot(dx, dz) || 1;
       const along = (s.vel.x * dx + s.vel.z * dz) / dl / Math.max(1, Math.hypot(s.vel.x, s.vel.z));
-      if (along < 0.2 || s.grindTime > 2.5) { it.jumpPressed = true; it.jump = true; }
+      if (along < 0.35 || s.grindTime > 1.8) { it.jumpPressed = true; it.jump = true; }
     }
     // in-air dunk from kickers/rails
     if (s.hasBall(g) && (s.state === 'air' || s.state === 'grind') && s.canDunk(g) && Math.random() < 0.25) it.shootPressed = true;
@@ -97,6 +97,25 @@ export class AIBrain {
           const rx = mx * c - mz * sn, rz = mx * sn + mz * c;
           if (g.world.groundAt(s.pos.x + rx * probe, s.pos.z + rz * probe) - s.pos.y < PHYS.stepHeight) { mx = rx; mz = rz; break; }
         }
+      }
+    }
+    // rails are solid: hop low ones when moving fast (often landing a grind), otherwise steer round
+    if (mag > 0.1 && s.grounded && s.state === 'skate') {
+      const probe = 2.6;
+      const hit = railAhead(g, s.pos, mx, mz, probe);
+      if (hit) {
+        const hs = Math.hypot(s.vel.x, s.vel.z);
+        // flash players hop rails for style now and then; everyone else takes a small detour
+        const styleHop = s.def.role === 'flash' && (this.spotSeed + Math.floor(g.time / 5) * 0.29) % 1 < 0.35;
+        let detoured = false;
+        if (!(styleHop && hit.low && hs > 4.5)) {
+          for (const ang of [0.5, -0.5, 1.0, -1.0, 1.6, -1.6]) {
+            const c = Math.cos(ang), sn = Math.sin(ang);
+            const rx = mx * c - mz * sn, rz = mx * sn + mz * c;
+            if (!railAhead(g, s.pos, rx, rz, probe)) { mx = rx; mz = rz; detoured = true; break; }
+          }
+        }
+        if (!detoured && hit.low && hs > 4.5 && hit.dist < 1.7) { it.jumpPressed = true; it.jump = true; }
       }
     }
     // stay off the launch pads unless we mean it
@@ -191,7 +210,7 @@ export class AIBrain {
       for (const m of mates) {
         const open = defenders.reduce((mm, o) => Math.min(mm, hDist(o.pos, m.pos)), 99);
         const md = hDist(m.pos, hoop.rim);
-        const score = open * 1.2 - md * 0.25 + (m.isHuman ? 1.2 : 0);
+        const score = open * 1.2 - md * 0.25 - Math.max(0, hDist(m.pos, s.pos) - 14) * 0.4 + (m.isHuman ? 1.2 : 0);
         if (open > 2.2 && score > bestScore) { best = m; bestScore = score; }
       }
       if (best) { this.pressPass = best; return; }
@@ -407,3 +426,25 @@ export class AIBrain {
 }
 
 export { HOOP };
+
+/** First solid rail crossing the probe segment ahead of p (in xz), if any. */
+function railAhead(g: Game, p: THREE.Vector3, dx: number, dz: number, len: number): { dist: number; low: boolean } | null {
+  const l = Math.hypot(dx, dz) || 1;
+  const ex = (dx / l) * len, ez = (dz / l) * len;
+  let best: { dist: number; low: boolean } | null = null;
+  for (const r of g.world.rails) {
+    if (r.kind === 'coping') continue;
+    const rx = r.b.x - r.a.x, rz = r.b.z - r.a.z;
+    const den = ex * rz - ez * rx;
+    if (Math.abs(den) < 1e-6) continue;
+    const qx = r.a.x - p.x, qz = r.a.z - p.z;
+    const t = (qx * rz - qz * rx) / den; // along probe
+    const u = (qx * ez - qz * ex) / den; // along rail
+    if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+    const above = r.a.y + (r.b.y - r.a.y) * u - p.y;
+    if (above < 0.1 || above > 1.7) continue;
+    const dist = t * len;
+    if (!best || dist < best.dist) best = { dist, low: above < 1.05 };
+  }
+  return best;
+}

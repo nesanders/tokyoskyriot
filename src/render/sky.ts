@@ -87,7 +87,7 @@ export function makeSky(theme: SkyTheme): THREE.Mesh {
  * Distant Tokyo-ish skyline: three instanced building batches + neon billboards +
  * a lattice radio tower. All low-poly, one draw call per batch.
  */
-export function makeSkyline(theme: SkyTheme, innerR = 55, outerR = 260): THREE.Group {
+export function makeSkyline(theme: SkyTheme, innerR = 68, outerR = 270): THREE.Group {
   const g = new THREE.Group();
   g.name = 'skyline';
   const rnd = mulberry32(1337);

@@ -111,7 +111,7 @@ export interface Dressing {
   setDetail(high: boolean): void;
 }
 
-export function buildDressing(B: Batcher, H: number, HX: number, HZ: number): Dressing {
+export function buildDressing(B: Batcher, H: number, HX: number, HZ: number, SPAN: number, QZ: number, CL: number, CW: number): Dressing {
   const group = new THREE.Group();
   const rnd = mulberry32(2024);
   const anim: ((dt: number, t: number) => void)[] = [];
@@ -128,17 +128,18 @@ export function buildDressing(B: Batcher, H: number, HX: number, HZ: number): Dr
     group.add(mesh);
   };
   // along the fence tops and deck faces
-  tube(new THREE.Vector3(-21, H + 3.25, HZ - 0.1), new THREE.Vector3(21, H + 3.25, HZ - 0.1), tubeA);
-  tube(new THREE.Vector3(-21, H + 3.25, -HZ + 0.1), new THREE.Vector3(21, H + 3.25, -HZ + 0.1), tubeB);
-  tube(new THREE.Vector3(HX - 0.1, H + 3.25, -13), new THREE.Vector3(HX - 0.1, H + 3.25, 13), tubeY);
-  tube(new THREE.Vector3(-HX + 0.1, H + 3.25, -13), new THREE.Vector3(-HX + 0.1, H + 3.25, 13), tubeY);
+  tube(new THREE.Vector3(-SPAN, H + 3.25, HZ - 0.1), new THREE.Vector3(SPAN, H + 3.25, HZ - 0.1), tubeA);
+  tube(new THREE.Vector3(-SPAN, H + 3.25, -HZ + 0.1), new THREE.Vector3(SPAN, H + 3.25, -HZ + 0.1), tubeB);
+  tube(new THREE.Vector3(HX - 0.1, H + 3.25, -QZ), new THREE.Vector3(HX - 0.1, H + 3.25, QZ), tubeY);
+  tube(new THREE.Vector3(-HX + 0.1, H + 3.25, -QZ), new THREE.Vector3(-HX + 0.1, H + 3.25, QZ), tubeY);
   // court perimeter light strips on the floor
-  for (const z of [-11.6, 11.6]) tube(new THREE.Vector3(-20.5, 0.03, z), new THREE.Vector3(20.5, 0.03, z), z > 0 ? tubeA : tubeY);
+  for (const z of [-CW - 0.6, CW + 0.6]) tube(new THREE.Vector3(-CL - 0.5, 0.03, z), new THREE.Vector3(CL + 0.5, 0.03, z), z > 0 ? tubeA : tubeY);
 
   // ---- floodlight towers with fake volumetric beams
   const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff0c8, transparent: true, opacity: 0.045, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
   const poleMat = toon(0x2a1a6e, { bands: 3 });
-  for (const [x, z] of [[-24, -16.5], [24, -16.5], [-24, 16.5], [24, 16.5]]) {
+  const FX = SPAN + 4, FZ = QZ + 3.2;
+  for (const [x, z] of [[-FX, -FZ], [FX, -FZ], [-FX, FZ], [FX, FZ]]) {
     B.box(0.35, 9, 0.35, x, H + 4.5, z, poleMat, 0.03);
     B.box(2.6, 1.2, 0.4, x, H + 9.3, z, poleMat, 0.03);
     const head = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.9), glow(0xfff6d8, 1.5));
@@ -167,7 +168,7 @@ export function buildDressing(B: Batcher, H: number, HX: number, HZ: number): Dr
   // ---- vending machines, speakers, cones, plants on the decks
   const vendColors = [0xff2e88, 0x1ee3ff, 0xffd400, 0x5cff6a];
   const vendBody = (c: number) => toon(c, { bands: 3 });
-  const vendSpots: [number, number, number][] = [[-17, HZ - 0.8, Math.PI], [-15.6, HZ - 0.8, Math.PI], [16, -HZ + 0.8, 0], [17.4, -HZ + 0.8, 0]];
+  const vendSpots: [number, number, number][] = [[-21, HZ - 0.8, Math.PI], [-19.6, HZ - 0.8, Math.PI], [20, -HZ + 0.8, 0], [21.4, -HZ + 0.8, 0]];
   vendSpots.forEach(([x, z, ry], i) => {
     const c = vendColors[i % vendColors.length];
     const m = new THREE.Matrix4().makeRotationY(ry).setPosition(x, H + 1, z);
@@ -208,7 +209,7 @@ export function buildDressing(B: Batcher, H: number, HX: number, HZ: number): Dr
   // traffic cones + barriers scattered on the apron
   const coneMat = toon(0xff6a00, { bands: 2 });
   const stripe = toon(0xfffbe0);
-  for (const [x, z] of [[-22, -12.4], [-21.4, -12.6], [22, 12.4], [21.4, 12.8], [-6, 12.2], [7, -12.3]]) {
+  for (const [x, z] of [[-26, -14.4], [-25.4, -14.8], [26, 14.4], [25.4, 14.8], [-15, 15.6], [15, -15.6]]) {
     B.add(new THREE.ConeGeometry(0.2, 0.6, 8), coneMat, new THREE.Matrix4().setPosition(x, 0.3, z), 0.02);
     B.add(new THREE.CylinderGeometry(0.13, 0.155, 0.1, 8), stripe, new THREE.Matrix4().setPosition(x, 0.32, z));
     B.add(new THREE.BoxGeometry(0.5, 0.05, 0.5), coneMat, new THREE.Matrix4().setPosition(x, 0.025, z));
@@ -219,9 +220,9 @@ export function buildDressing(B: Batcher, H: number, HX: number, HZ: number): Dr
   const leaf = toon(0x5cff6a, { bands: 3 });
   const stem = toon(0x2fbf5a);
   for (let i = 0; i < 6; i++) {
-    const x = -19 + i * 7.6;
+    const x = -24 + i * 9.6;
     for (const z of [HZ - 0.7, -HZ + 0.7]) {
-      if (Math.abs(x + 16) < 2.5 || Math.abs(x - 16.7) < 2.5) continue;
+      if (Math.abs(x + 20.3) < 2.5 || Math.abs(x - 20.7) < 2.5) continue;
       B.add(new THREE.CylinderGeometry(0.4, 0.3, 0.7, 8), pot, new THREE.Matrix4().setPosition(x, H + 0.35, z), 0.025);
       for (let k = 0; k < 3; k++) {
         const hgt = 2 + rnd() * 1.2;
@@ -238,7 +239,7 @@ export function buildDressing(B: Batcher, H: number, HX: number, HZ: number): Dr
     const tex = toTexture(neonSign(w, ['#ff2e88', '#1ee3ff', '#ffd400', '#5cff6a'][i], 256, 512, /[A-Z]/.test(w) ? FONT_BLOCK : FONT_JP, '#2a1a6e'));
     const m = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.8), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, toneMapped: false }));
     const sx = i % 2 ? 1 : -1, sz = i < 2 ? 1 : -1;
-    m.position.set(sx * 24, H + 6.6, sz * 16.3);
+    m.position.set(sx * FX, H + 6.6, sz * (FZ - 0.2));
     m.lookAt(0, H + 6.6, 0);
     group.add(m);
     anim.push((_dt, t) => { m.rotation.z = Math.sin(t * 1.3 + i) * 0.04; });
@@ -268,7 +269,7 @@ export function buildDressing(B: Batcher, H: number, HX: number, HZ: number): Dr
   });
 
   // elevated train loop
-  const trackR = 75;
+  const trackR = 88;
   const track = new THREE.Mesh(new THREE.TorusGeometry(trackR, 0.6, 4, 96), toon(0x3d2a85, { bands: 3 }));
   track.rotation.x = Math.PI / 2;
   track.position.y = 6;

@@ -166,8 +166,11 @@ export function buildRooftopArena(): Arena {
   group.name = 'arena';
   const B = new Batcher();
 
-  const HX = 29, HZ = 19.5;
-  const courtHalfLen = 20, courtHalfWid = 11;
+  // layout: the court grows a little, the skatepark around it a lot (more room between features)
+  const QZ = 16.5, QX = 29; // where the side / end quarter pipes start
+  const SPAN = 26; // side QPs run x in [-SPAN, SPAN]
+  const HX = QX + 5.8, HZ = QZ + 6.3;
+  const courtHalfLen = 23, courtHalfWid = 13;
   const rimX = courtHalfLen - 1.6;
   const world = new World(-HX, HX, -HZ, HZ);
 
@@ -191,10 +194,10 @@ export function buildRooftopArena(): Arena {
   const R = 4.8, H = 3.6;
   const qps: QuarterPipe[] = [];
   const qpDefs: { axis: Axis; start: number; dir: 1 | -1; a0: number; a1: number; deck: number; words: string[]; base: string }[] = [
-    { axis: 'z', start: 13.2, dir: 1, a0: -21, a1: 21, deck: HZ - 13.2 - Math.sqrt(R * R - (R - H) ** 2), words: ['FUNK', 'RAIDERS', 'ROLL', 'RIOT', 'BEAT'], base: '#f1e9ff' },
-    { axis: 'z', start: -13.2, dir: -1, a0: -21, a1: 21, deck: HZ - 13.2 - Math.sqrt(R * R - (R - H) ** 2), words: ['KOI', 'GRIND', 'TOKYO', 'DUNK', 'RIOT'], base: '#e8fbff' },
-    { axis: 'x', start: 23.2, dir: 1, a0: -13.2, a1: 13.2, deck: HX - 23.2 - Math.sqrt(R * R - (R - H) ** 2), words: ['SKY', 'HOOP', 'JAM'], base: '#fff3e0' },
-    { axis: 'x', start: -23.2, dir: -1, a0: -13.2, a1: 13.2, deck: HX - 23.2 - Math.sqrt(R * R - (R - H) ** 2), words: ['ZOOM', 'FLY', 'KAZE'], base: '#ffe9f4' },
+    { axis: 'z', start: QZ, dir: 1, a0: -SPAN, a1: SPAN, deck: HZ - QZ - Math.sqrt(R * R - (R - H) ** 2), words: ['FUNK', 'RAIDERS', 'ROLL', 'RIOT', 'BEAT'], base: '#f1e9ff' },
+    { axis: 'z', start: -QZ, dir: -1, a0: -SPAN, a1: SPAN, deck: HZ - QZ - Math.sqrt(R * R - (R - H) ** 2), words: ['KOI', 'GRIND', 'TOKYO', 'DUNK', 'RIOT'], base: '#e8fbff' },
+    { axis: 'x', start: QX, dir: 1, a0: -QZ, a1: QZ, deck: HX - QX - Math.sqrt(R * R - (R - H) ** 2), words: ['SKY', 'HOOP', 'JAM'], base: '#fff3e0' },
+    { axis: 'x', start: -QX, dir: -1, a0: -QZ, a1: QZ, deck: HX - QX - Math.sqrt(R * R - (R - H) ** 2), words: ['ZOOM', 'FLY', 'KAZE'], base: '#ffe9f4' },
   ];
   qpDefs.forEach((q, i) => {
     const qp = world.add(new QuarterPipe(q.axis, q.start, q.dir, q.a0, q.a1, R, H, q.deck, `qp${i}`));
@@ -231,16 +234,16 @@ export function buildRooftopArena(): Arena {
 
   // ---- corner blocks (deck level) to close the bowl
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const minX = sx > 0 ? 21 : -HX, maxX = sx > 0 ? HX : -21;
-    const minZ = sz > 0 ? 13.2 : -HZ, maxZ = sz > 0 ? HZ : -13.2;
+    const minX = sx > 0 ? SPAN : -HX, maxX = sx > 0 ? HX : -SPAN;
+    const minZ = sz > 0 ? QZ : -HZ, maxZ = sz > 0 ? HZ : -QZ;
     world.add(new Box(minX, maxX, minZ, maxZ, H, 'corner'));
     B.box(maxX - minX, H, maxZ - minZ, (minX + maxX) / 2, H / 2, (minZ + maxZ) / 2, deckMat, 0.04);
   }
 
   // ---- kickers (launch toward each hoop)
   const kickers: Kicker[] = [
-    world.add(new Kicker('x', 9.6, 1, -5.6, -3.4, 2.8, 1.2, 1.6, 'kickerA')),
-    world.add(new Kicker('x', -9.6, -1, 3.4, 5.6, 2.8, 1.2, 1.6, 'kickerB')),
+    world.add(new Kicker('x', 12.5, 1, -7.4, -4.6, 2.8, 1.2, 1.6, 'kickerA')),
+    world.add(new Kicker('x', -12.5, -1, 4.6, 7.4, 2.8, 1.2, 1.6, 'kickerB')),
   ];
   const kickArt = toon(0xffffff, { map: toTexture(graffitiPiece('UP!', 9, 512, 256, 'block')), bands: 3 });
   for (const k of kickers) {
@@ -258,16 +261,17 @@ export function buildRooftopArena(): Arena {
 
   // ---- rails
   const railDefs: [THREE.Vector3, THREE.Vector3, string][] = [
-    [new THREE.Vector3(-5, 0.78, 6.6), new THREE.Vector3(5, 0.78, 6.6), 'midA'],
-    [new THREE.Vector3(-5, 0.78, -6.6), new THREE.Vector3(5, 0.78, -6.6), 'midB'],
+    [new THREE.Vector3(-6.5, 0.78, 8.8), new THREE.Vector3(6.5, 0.78, 8.8), 'midA'],
+    [new THREE.Vector3(-6.5, 0.78, -8.8), new THREE.Vector3(6.5, 0.78, -8.8), 'midB'],
     // descending handrails from the decks to the hoops: rail -> air -> dunk
-    [new THREE.Vector3(3.5, H + 0.6, 18.7), new THREE.Vector3(15.4, 0.95, 3.6), 'handA'],
-    [new THREE.Vector3(-3.5, H + 0.6, -18.7), new THREE.Vector3(-15.4, 0.95, -3.6), 'handB'],
+    [new THREE.Vector3(5, H + 0.6, HZ - 0.8), new THREE.Vector3(18.8, 0.95, 4.0), 'handA'],
+    [new THREE.Vector3(-5, H + 0.6, -HZ + 0.8), new THREE.Vector3(-18.8, 0.95, -4.0), 'handB'],
   ];
   // centre-court octagon ring: chained segments you can grind all the way round
   {
-    const n = 8, r = 3.45, y = 0.55;
+    const n = 8, r = 4.4, y = 0.55;
     for (let i = 0; i < n; i++) {
+      if (i === 3 || i === 7) continue; // gaps facing each team's end so you can skate in
       const a0 = (i / n) * Math.PI * 2 + Math.PI / 8, a1 = ((i + 1) / n) * Math.PI * 2 + Math.PI / 8;
       railDefs.push([new THREE.Vector3(Math.cos(a0) * r, y, Math.sin(a0) * r), new THREE.Vector3(Math.cos(a1) * r, y, Math.sin(a1) * r), `ring${i}`]);
     }
@@ -275,7 +279,7 @@ export function buildRooftopArena(): Arena {
   // funboxes on the wings, each with a ledge rail along the top
   const funMat = toon('#ff9de0', { bands: 3 });
   const funTop = toon('#2a1a6e', { bands: 3 });
-  for (const [cx, cz] of [[-7, 9.4], [7, -9.4]]) {
+  for (const [cx, cz] of [[-9.5, 12.2], [9.5, -12.2]]) {
     const hx = 1.5, hz = 0.55, sl = 1.3, fh = 0.75;
     world.add(new Funbox(cx, cz, hx, hz, sl, fh, 'funbox'));
     const g = new THREE.BoxGeometry((hx + sl) * 2, fh, (hz + sl) * 2);
@@ -304,7 +308,7 @@ export function buildRooftopArena(): Arena {
   const wallTexA = toTexture(graffitiPiece('WALL RIDE', 77, 1024, 512, 'tag'));
   const wallTexB = toTexture(graffitiPiece('SKY RIOT', 78, 1024, 512, 'block'));
   for (const sz of [-1, 1]) {
-    const wz = sz * 12.35, x0 = -3.6, x1 = 3.6, wh = 3.2, t = 0.12;
+    const wz = sz * 15.1, x0 = -4.8, x1 = 4.8, wh = 3.2, t = 0.12;
     world.add(new Box(x0, x1, wz - t, wz + t, wh, 'wallboard'));
     world.addWall(new WallPanel('x', wz, t, x0, x1, wh, 'board'));
     B.box(x1 - x0, wh, t * 2, 0, wh / 2, wz, toon('#1c1240', { bands: 3 }), 0.04);
@@ -319,15 +323,15 @@ export function buildRooftopArena(): Arena {
 
   // ---- interactive objects
   const inter = new Interactives();
-  for (const [x, z] of [[0, 9.4], [0, -9.4], [-15.5, -9.2], [15.5, 9.2]]) inter.add(inter.boosts, new BoostRing(new THREE.Vector3(x, 0, z)));
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) inter.add(inter.pads, new LaunchPad(new THREE.Vector3(sx * 14, 0, sz * 6.6)));
-  [[0, 4.8], [0, -4.8], [-11.5, 9.8], [11.5, -9.8]].forEach(([x, z], i) => inter.add(inter.powers, new PowerSpawner(new THREE.Vector3(x, 0, z), 4 + i * 2)));
-  inter.add(inter.tags, new TagSpot('NORTH COPING', new THREE.Vector3(0, H + 0.55, 17.85), 500));
-  inter.add(inter.tags, new TagSpot('SOUTH COPING', new THREE.Vector3(0, H + 0.55, -17.85), 510));
-  inter.add(inter.tags, new TagSpot('WEST BOX', new THREE.Vector3(-7, 1.95, 9.4), 520));
-  inter.add(inter.tags, new TagSpot('EAST BOX', new THREE.Vector3(7, 1.95, -9.4), 530));
-  inter.add(inter.drones, new Drone(-21.7, -9, 9, 2.8));
-  inter.add(inter.drones, new Drone(21.7, -9, 9, 2.8));
+  for (const [x, z] of [[0, 12.2], [0, -12.2], [-19.5, -12], [19.5, 12]]) inter.add(inter.boosts, new BoostRing(new THREE.Vector3(x, 0, z)));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) inter.add(inter.pads, new LaunchPad(new THREE.Vector3(sx * 16.6, 0, sz * 8.2)));
+  [[0, 6.4], [0, -6.4], [-15.5, 12.6], [15.5, -12.6]].forEach(([x, z], i) => inter.add(inter.powers, new PowerSpawner(new THREE.Vector3(x, 0, z), 4 + i * 2)));
+  inter.add(inter.tags, new TagSpot('NORTH COPING', new THREE.Vector3(0, H + 0.55, QZ + 4.65), 500));
+  inter.add(inter.tags, new TagSpot('SOUTH COPING', new THREE.Vector3(0, H + 0.55, -QZ - 4.65), 510));
+  inter.add(inter.tags, new TagSpot('WEST BOX', new THREE.Vector3(-9.5, 1.95, 12.2), 520));
+  inter.add(inter.tags, new TagSpot('EAST BOX', new THREE.Vector3(9.5, 1.95, -12.2), 530));
+  inter.add(inter.drones, new Drone(-25.8, -11, 11, 3.0));
+  inter.add(inter.drones, new Drone(25.8, -11, 11, 3.0));
   group.add(inter.group);
 
   // ---- hoops
@@ -340,8 +344,8 @@ export function buildRooftopArena(): Arena {
   }
 
   // ---- decoration on decks
-  decorate(B, group, world, theme, H, HX, HZ);
-  const dressing = buildDressing(B, H, HX, HZ);
+  decorate(B, group, world, theme, H, HX, HZ, SPAN, QZ);
+  const dressing = buildDressing(B, H, HX, HZ, SPAN, QZ, courtHalfLen, courtHalfWid);
   group.add(dressing.group);
 
   B.build(group);
@@ -357,12 +361,12 @@ export function buildRooftopArena(): Arena {
   group.add(sun);
 
   // lanterns strung across the court
-  const lanterns = makeLanterns();
+  const lanterns = makeLanterns(SPAN, HZ);
   group.add(lanterns);
 
   const spawns: [THREE.Vector3[], THREE.Vector3[]] = [
-    [new THREE.Vector3(-4, 0, 0), new THREE.Vector3(-8, 0, 6), new THREE.Vector3(-8, 0, -6)],
-    [new THREE.Vector3(4, 0, 0), new THREE.Vector3(8, 0, -6), new THREE.Vector3(8, 0, 6)],
+    [new THREE.Vector3(-6, 0, 0), new THREE.Vector3(-10.5, 0, 5.5), new THREE.Vector3(-10.5, 0, -5.5)],
+    [new THREE.Vector3(6, 0, 0), new THREE.Vector3(10.5, 0, -5.5), new THREE.Vector3(10.5, 0, 5.5)],
   ];
 
   const sky = group.getObjectByName('sky') as THREE.Mesh;
@@ -396,7 +400,7 @@ function fenceTexture(): THREE.CanvasTexture {
   return t;
 }
 
-function decorate(B: Batcher, group: THREE.Group, world: World, theme: SkyTheme, H: number, HX: number, HZ: number) {
+function decorate(B: Batcher, group: THREE.Group, world: World, theme: SkyTheme, H: number, HX: number, HZ: number, SPAN: number, QZ: number) {
   const rnd = mulberry32(99);
   const acMat = toon('#c9c3e6', { bands: 3 });
   const acDark = toon('#2a1a6e');
@@ -404,7 +408,7 @@ function decorate(B: Batcher, group: THREE.Group, world: World, theme: SkyTheme,
 
   // AC units + pipes on the corner blocks
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const cx = sx * 25, cz = sz * 16.5;
+    const cx = sx * (SPAN + 4), cz = sz * (QZ + 3.2);
     B.box(2.2, 1.4, 1.6, cx, H + 0.7, cz, acMat, 0.035);
     B.box(1.4, 0.1, 1.4, cx, H + 1.45, cz, acDark, 0);
     B.box(0.3, 0.3, 5, cx - sx * 1.6, H + 0.25, cz - sz * 1.0, pipeMat, 0.02);
@@ -424,7 +428,7 @@ function decorate(B: Batcher, group: THREE.Group, world: World, theme: SkyTheme,
       leg.position.set(Math.cos(a) * 1.2, 1.6, Math.sin(a) * 1.2);
       wt.add(leg);
     }
-    wt.position.set(-26, H, 16.5);
+    wt.position.set(-SPAN - 4.5, H, QZ + 3.3);
     group.add(wt);
   }
 
@@ -438,7 +442,7 @@ function decorate(B: Batcher, group: THREE.Group, world: World, theme: SkyTheme,
     const w = 4.4, h = 6.6;
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     const sz = i < 2 ? 1 : -1;
-    const x = (i % 2 ? 1 : -1) * 13;
+    const x = (i % 2 ? 1 : -1) * 16;
     plane.position.set(x, H + 4.6 + h / 2, sz * (HZ + 0.6));
     plane.rotation.y = sz > 0 ? Math.PI : 0;
     group.add(plane);
@@ -469,7 +473,7 @@ function decorate(B: Batcher, group: THREE.Group, world: World, theme: SkyTheme,
     const sx = i === 0 ? -1 : 1;
     const tex = toTexture(graffitiPiece(wd, 300 + i, 1024, 512, 'tag'));
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.5), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.05 }));
-    plane.position.set(sx * 21.02, H * 0.5, 16.3 * (i ? -1 : 1));
+    plane.position.set(sx * (SPAN + 0.02), H * 0.5, (QZ + 3.1) * (i ? -1 : 1));
     plane.rotation.y = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
     plane.scale.setScalar(0.62);
     group.add(plane);
@@ -484,16 +488,16 @@ function decorate(B: Batcher, group: THREE.Group, world: World, theme: SkyTheme,
   void world; void rnd;
 }
 
-function makeLanterns(): THREE.Group {
+function makeLanterns(SPAN: number, HZ: number): THREE.Group {
   const g = new THREE.Group();
   const geo = new THREE.SphereGeometry(0.32, 8, 6);
   geo.scale(1, 1.25, 1);
   const red = new THREE.MeshToonMaterial({ color: 0xff3d5a, emissive: 0xff2040, emissiveIntensity: 0.55, gradientMap: toon(0).gradientMap });
   const warm = new THREE.MeshToonMaterial({ color: 0xfff0c0, emissive: 0xffc060, emissiveIntensity: 0.6, gradientMap: toon(0).gradientMap });
   const strings = [
-    { a: new THREE.Vector3(-21, 9, -17), b: new THREE.Vector3(21, 9, 17) },
-    { a: new THREE.Vector3(-21, 9, 17), b: new THREE.Vector3(21, 9, -17) },
-    { a: new THREE.Vector3(0, 10, -18), b: new THREE.Vector3(0, 10, 18) },
+    { a: new THREE.Vector3(-SPAN, 9.5, -HZ + 2), b: new THREE.Vector3(SPAN, 9.5, HZ - 2) },
+    { a: new THREE.Vector3(-SPAN, 9.5, HZ - 2), b: new THREE.Vector3(SPAN, 9.5, -HZ + 2) },
+    { a: new THREE.Vector3(0, 10.5, -HZ + 1), b: new THREE.Vector3(0, 10.5, HZ - 1) },
   ];
   const n = 22;
   const instR = new THREE.InstancedMesh(geo, red, strings.length * n);

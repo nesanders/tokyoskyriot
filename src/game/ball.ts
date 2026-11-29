@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BALL, HOOP, PHYS } from '../config';
+import { closestT } from '../core/math';
 import { inked, toon } from '../render/toon';
 import { canvas, toTexture } from '../render/textures';
 import type { Skater } from './skater';
@@ -195,6 +196,20 @@ export class Ball {
     if (p.y > 30) { v.y = -Math.abs(v.y); }
 
     for (const hoop of hoops) this.collideHoop(hoop, ev);
+    // rails are solid for the ball too
+    for (const r of world.rails) {
+      const t = closestT(r.a, r.b, p);
+      r.pointAt(t, tmp2);
+      tmp.subVectors(p, tmp2);
+      const d = tmp.length();
+      const minD = BALL.radius + 0.06;
+      if (d < minD && d > 1e-5) {
+        tmp.divideScalar(d);
+        p.addScaledVector(tmp, minD - d);
+        const vn = v.dot(tmp);
+        if (vn < 0) { v.addScaledVector(tmp, -(1 + 0.5) * vn); ev.onBounce(Math.min(1, -vn / 14)); }
+      }
+    }
   }
 
   private collideHoop(hoop: Hoop, ev: BallEvents) {

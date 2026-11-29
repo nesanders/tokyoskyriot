@@ -40,7 +40,8 @@ because bailing drops the ball. Rails and kickers feed straight into air dunks.
 - **Launch pads** by each hoop: air dunks and alley-oop setups
 - **Alley-oops** (3 pts): pass to a teammate in the air near the rim; NPC teammates lob to you when you fly
 - **Wall-ride boards** on both sidelines: ride along them, then jump to kick off
-- **Rail ring** at centre court and **funbox ledges**: chained grinds that transfer between rails
+- **Rails are solid** at body height: jump onto them, or glance one at speed for an auto-hop grind. High handrails can be skated under
+- **Rail ring** at centre court (open at both ends) and **funbox ledges**: chained grinds that transfer between rails
 - **Boost rings**: instant speed bursts
 - **Power-ups**: TURBO, MAGNET, FUNK, QUAKE
 - **Tag spots** (4): hold 3 for TERRITORY (+shooting accuracy, faster boost/funk)
