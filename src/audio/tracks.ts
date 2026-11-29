@@ -10,6 +10,7 @@ const at = (bar: number, totalBars: number, content: string) => [rest(bar), cont
 // 1. SKYDECK BOUNCE — 134 BPM, F minor. Breakbeat funk, slap bass, wah, brass, chopped vox.
 // ---------------------------------------------------------------------------
 const FM9 = 'Ab3+C4+Eb4+G4', BB9 = 'Ab3+C4+D4+F4', DBM7 = 'Ab3+C4+Db4+F4', EB6 = 'G3+Bb3+C4+Eb4';
+const BBM9 = 'Db4+F4+Ab4+C5', EB9 = 'G3+Db4+F4+Bb4', ABM7 = 'C4+Eb4+G4', GBM7 = 'Bb3+Db4+F4', C7S9 = 'E3+Bb3+Eb4';
 
 export const SKYDECK_BOUNCE: Track = {
   id: 'skydeck', title: 'SKYDECK BOUNCE', artist: 'DJ KANPAI', bpm: 134, swing: 0.1,
@@ -97,6 +98,47 @@ export const SKYDECK_BOUNCE: Track = {
     ].join(' | ') },
     scratchBreak: { ch: 'fx', grid: [rest(1), '. . . . . . . . scr2 . . . . . . .', rest(1), 'scrRec . . . scr4 . . . . . . . . . . .'].join(' | ') },
     riserBreak: { ch: 'fx', grid: at(2, 4, 'riser ' + rest(1).slice(2)), gain: 0.7 },
+
+    // ---- bridge (C): new progression Bbm9 | Eb9 | Abmaj7 | Db - Gb/C7#9
+    epC: { ch: 'keys', sample: 'ep', legato: true, grid: [
+      `. . ${BBM9} - . . . ${BBM9}? . . ${BBM9} - . . . .`, `. . ${EB9} - . . . ${EB9}? . . ${EB9} - . . . .`,
+      `. . ${ABM7} - . . . ${ABM7}? . . ${ABM7} - . . . .`, `. . ${DBM7} - . . ${GBM7} - . . ${C7S9} - . ${C7S9}? . .`,
+    ].join(' | ') },
+    bassC: { ch: 'bass', sample: 'slap', legato: true, grid: [
+      'Bb1! - . Bb2? . . Bb1 . Ab1 . Bb1 . Db2 . F2 Ab1', 'Eb2! - . Eb2? . . Eb1 . Db2 . Eb2 . G1 . Bb1 Db2',
+      'Ab1! - . Ab2? . . Ab1 . G1 . Ab1 . C2 . Eb2 C2', 'Db2! - . Db2? . . Gb1! - . Gb1? . C2! - . E2 G2',
+    ].join(' | ') },
+    leadC: { ch: 'lead', sample: 'lead', legato: true, grid: [
+      'F5 - - . Eb5 . Db5 - - - . C5 . Db5 Eb5 .', 'G5 - - - . F5 . Eb5 - - . Db5 . Eb5 - .',
+      'C5 - - . Eb5 . Ab5 - - - . G5 . Eb5 - .', 'F5 - - - - - . . E5 - - . G5 - Bb5 .',
+    ].join(' | ') },
+    voxC: { ch: 'vox', grid: [
+      'scatDa . scatDa . . . scatBap . scatDa . scatDa . scatBap . . .', '. . . . soulAh^-2 . . . . . . . heyF . . .',
+      'scatDoom scatDoom . scatBap . . scatDa . scatDoom scatDoom . scatBap . . . .', 'ohyeah3 . . . . . . . scr2 . . . yeah~4 . . .',
+    ].join(' | ') },
+    brkC: { ch: 'drums', sample: 'brkFunk', slices: 16, srcBpm: 120, gain: 0.9, grid:
+      '0 1 2 3 8 9 6 7 0 1 2 3 8 9 14 15 | 0 1 2 3 8 9 6 7 4 5 2 3 12~2 13 14~4 .' },
+    soulC: { ch: 'pad', sample: 'soulBb', legato: true, gain: 0.5, grid:
+      'Bb3 - - - - - - - - - - - - - - - | Bb3 - - - - - - - - - - - - - - - | Ab3 - - - - - - - - - - - - - - - | Ab3 - - - - - - - - - - - - - - -' },
+    // ---- drop: drums + bass + vocal stutters
+    voxDrop: { ch: 'vox', grid: [
+      'letsgo! . . . . . . . . . . . . . . .', 'heyF~4 . heyF~4 . . . . . heyF~2 . heyF~2 . heyF~4 . heyF~4 .',
+      'fresh . . . . . . . ahh~2 . ahh~2 . ahh~4 . . .', 'ohMyGod . . . . . . . scr5 . . . . . . .',
+    ].join(' | ') },
+    // ---- solo: brass calls, lead answers (over the A changes)
+    brassSolo: { ch: 'brass', sample: 'brass', legato: true, grid: [
+      'C5+Eb5+G5! . . C5+Eb5+G5 . . . . . . . . . . . .', '. . . . . . . . Ab4+C5+F5! . Ab4+C5+F5 . . . . .',
+      'C5+Eb5+G5! . . C5+Eb5+G5 . . . . . . . . . . . .', 'Db5+F5+Ab5! . Db5+F5+Ab5 . Eb5+G5+Bb5! - - - . . . . . . . .',
+    ].join(' | ') },
+    leadSolo: { ch: 'lead', sample: 'lead', legato: true, grid: [
+      '. . . . . . . . F5 Ab5 C6 Ab5 F5 . Eb5 .', 'C5 - - - - - . . . . . . . . . .',
+      '. . . . . . . . Ab5 G5 F5 Eb5 C5 . Bb4 .', 'C5 - - . Eb5 - - . F5 - - - - - - -',
+    ].join(' | ') },
+    // ---- outro
+    voxOutro: { ch: 'vox', grid: [
+      'ohyeah . . . . . . . . . . . . . . .', '. . . . . . . . heyF . . . heyF2 . . .',
+      'ahYeah . . . . . . . . . . . . . . .', 'scrRec . . . . . . . . . . . . . . .',
+    ].join(' | ') },
   },
   song: [
     { name: 'intro', bars: 4, play: ['hat', 'epIntro', 'vinyl', 'scratchIntro', 'riser', 'voxIntro', 'soulIntro'] },
@@ -105,6 +147,15 @@ export const SKYDECK_BOUNCE: Track = {
     { name: 'break', bars: 4, play: ['brkBreak', 'orchBreak', 'padBreak', 'voxBreak', 'scratchBreak', 'riserBreak', 'shaker'] },
     { name: 'A2', bars: 8, play: ['brkA', 'kick', 'realKick', 'realSnare', 'ohat', 'shaker', 'crash', 'fill', 'scrFill', 'bassA', 'epA', 'wahA', 'voxA', 'leadB'] },
     { name: 'B2', bars: 8, play: ['brkB', 'kick', 'snare', 'realSnare', 'clap', 'ohat', 'shaker', 'crash', 'fill', 'scrFill', 'bassB', 'brassB', 'leadB', 'epB', 'voxB', 'soulPad', 'wahA'] },
+    { name: 'C', bars: 8, play: ['brkC', 'realKick', 'realSnare', 'shaker', 'crash', 'fill', 'bassC', 'epC', 'voxC', 'soulC'] },
+    { name: 'C2', bars: 8, play: ['brkC', 'kick', 'realKick', 'realSnare', 'ohat', 'shaker', 'crash', 'fill', 'scrFill', 'bassC', 'epC', 'leadC', 'voxC', 'soulC'] },
+    { name: 'drop', bars: 4, play: ['brkA', 'kick', 'realSnare', 'bassA', 'voxDrop', 'riserBreak'] },
+    { name: 'solo', bars: 8, play: ['brkA', 'kick', 'realKick', 'realSnare', 'ohat', 'shaker', 'crash', 'fill', 'bassA', 'epA', 'brassSolo', 'leadSolo'] },
+    { name: 'C3', bars: 8, play: ['brkC', 'kick', 'snare', 'realSnare', 'clap', 'ohat', 'shaker', 'crash', 'fill', 'scrFill', 'bassC', 'epC', 'leadC', 'voxC', 'soulC'] },
+    { name: 'A3', bars: 8, play: ['brkB', 'kick', 'realKick', 'realSnare', 'ohat', 'crash', 'fill', 'scrFill', 'bassA', 'epA', 'wahA', 'voxA', 'soulIntro'] },
+    { name: 'B3', bars: 8, transpose: 1, play: ['brkB', 'kick', 'snare', 'realSnare', 'clap', 'ohat', 'shaker', 'crash', 'fill', 'scrFill', 'bassB', 'brassB', 'leadB', 'epB', 'voxB', 'soulPad', 'wahA'] },
+    { name: 'B4', bars: 8, transpose: 1, play: ['brkB', 'kick', 'snare', 'realSnare', 'clap', 'ohat', 'shaker', 'crash', 'fill', 'scrFill', 'bassB', 'brassB', 'leadB', 'epB', 'voxDrop', 'soulPad', 'wahA'] },
+    { name: 'outro', bars: 4, play: ['brkBreak', 'epIntro', 'vinyl', 'voxOutro', 'padBreak', 'shaker'] },
   ],
   loopTo: 1,
 };
@@ -113,6 +164,7 @@ export const SKYDECK_BOUNCE: Track = {
 // 2. NEON EXPRESS — 122 BPM, A minor. Four-on-the-floor electro funk.
 // ---------------------------------------------------------------------------
 const AM9 = 'C4+E4+G4+B4', D9 = 'F#3+A3+C4+E4', FMAJ7 = 'F3+A3+C4+E4', E7S9 = 'G#3+D4+G4+B4';
+const DM9 = 'F3+A3+C4+E4', G13 = 'F3+B3+E4', CMAJ9 = 'E3+G3+B3+D4', FM7B = 'E3+A3+C4', BM7B5 = 'A3+D4+F4', E7S9b = 'G#3+D4+G4';
 
 export const NEON_EXPRESS: Track = {
   id: 'neon', title: 'NEON EXPRESS', artist: 'MC TORA & THE GRIDLOCK', bpm: 122, swing: 0.06,
@@ -161,6 +213,41 @@ export const NEON_EXPRESS: Track = {
     riser: { ch: 'fx', grid: at(2, 4, 'riser ' + rest(1).slice(2)), gain: 0.7 },
     scratch: { ch: 'fx', grid: [rest(1), '. . . . . . . . scr5 . . . . . . .', rest(1), 'scr1 . . . . . . . scr2 . . . . . . .'].join(' | ') },
     kickIntro: { ch: 'drums', sample: 'kick', grid: 'x . . . x . . . x . . . x . . .', gain: 0.6 },
+
+    // ---- bridge: Dm9 | G13 | Cmaj9 | Fmaj7 | Dm9 | G13 | Bm7b5 | E7#9
+    bassC: { ch: 'bass', sample: 'slap', legato: true, grid: [
+      'D2! . D3 . . D2 . D2 C2 . D2 . F2 . D2 C2', 'G1! . G2 . . G1 . G1 F1 . G1 . B1 . G1 F1',
+      'C2! . C3 . . C2 . C2 B1 . C2 . E2 . C2 B1', 'F1! . F2 . . F1 . F1 E1 . F1 . A1 . F1 E1',
+      'D2! . D3 . . D2 . D2 C2 . D2 . F2 . D2 C2', 'G1! . G2 . . G1 . G1 F1 . G1 . B1 . G1 F1',
+      'B1! . B2 . . B1 . B1 A1 . B1 . D2 . B1 A1', 'E1! . E2 . . E1 . E1 D1 . E1 . G#1 . B1 D2',
+    ].join(' | ') },
+    epC: { ch: 'keys', sample: 'ep', legato: true, grid: [DM9, G13, CMAJ9, FM7B, DM9, G13, BM7B5, E7S9b]
+      .map((c) => `. . ${c} . . . ${c}? . . . ${c} . . . ${c}? .`).join(' | ') },
+    leadC: { ch: 'lead', sample: 'lead', legato: true, grid: [
+      'A4 - - . C5 - E5 - - - . D5 . C5 - .', 'B4 - - - . D5 . F5 - - - . E5 - D5 .',
+      'E5 - - . D5 . B4 - - - . G4 . A4 B4 .', 'C5 - - - - - . . A4 - - - - - . .',
+      'F5 - - . E5 - D5 - - - . C5 . D5 - .', 'G5 - - - . F5 . E5 - - . D5 . B4 - .',
+      'D5 - - . C5 . A4 - - - . F4 . A4 - .', 'G#4 - - - - - - - B4 - - - D5 - E5 .',
+    ].join(' | ') },
+    voxC: { ch: 'vox', grid: [
+      'soulC^-4 . . . . . . . . . . . . . . .', '. . . . . . . . alright . . . . . . .',
+      'ahSung^-5 . . . . . . . . . . . . . . .', '. . . . . . . . heyF . heyF2 . yeah . . .',
+    ].join(' | ') },
+    // ---- solo over the verse changes
+    leadSolo: { ch: 'lead', sample: 'lead', legato: true, grid: [
+      'E5 . G5 . A5 - - . G5 . E5 . D5 . C5 .', 'D5 - - - . E5 . F#5 - - - . A5 - - .',
+      'C6 - - . B5 . A5 . G5 . F5 . E5 . C5 .', 'B4 - - - . D5 . E5 - - - - - - - .',
+    ].join(' | ') },
+    // ---- second breakdown + outro
+    voxBreak2: { ch: 'vox', grid: [
+      'ohyeahLow . . . . . . . . . . . . . . .', '. . . . . . . . whoo . . . . . . .',
+      'soulC^-4 . . . . . . . . . . . . . . .', 'heyF~4 . heyF~4 . heyF~2 . heyF~2 . letsgo2! . . . . . . .',
+    ].join(' | ') },
+    voxOutro: { ch: 'vox', grid: [
+      'yeah2 . . . . . . . . . . . . . . .', '. . . . . . . . . . . . woohoo . . .',
+      'ahYeah . . . . . . . . . . . . . . .', 'scrRec . . . . . . . . . . . . . . .',
+    ].join(' | ') },
+    vinyl: { ch: 'fx', grid: 'vinyl ' + rest(2).slice(2), gain: 0.7 },
   },
   song: [
     { name: 'intro', bars: 4, play: ['kickIntro', 'hat', 'pad', 'riser', 'scratch'] },
@@ -169,6 +256,14 @@ export const NEON_EXPRESS: Track = {
     { name: 'break', bars: 4, play: ['pad', 'voxA', 'scratch', 'riser', 'shaker'] },
     { name: 'A2', bars: 8, play: ['kick', 'realKick', 'brk', 'clap', 'ohat', 'rim', 'shaker', 'crash', 'fill', 'bass', 'ep', 'guitar', 'voxA', 'brass'] },
     { name: 'B2', bars: 8, play: ['kick', 'realKick', 'brk', 'clap', 'hat', 'ohat', 'shaker', 'crash', 'fill', 'bass', 'sub', 'ep', 'lead', 'brass', 'voxB', 'guitar'] },
+    { name: 'C', bars: 8, play: ['kick', 'realKick', 'brk', 'clap', 'ohat', 'shaker', 'crash', 'fill', 'bassC', 'epC', 'voxC'] },
+    { name: 'C2', bars: 8, play: ['kick', 'realKick', 'brk', 'clap', 'hat', 'ohat', 'shaker', 'crash', 'fill', 'bassC', 'epC', 'leadC', 'voxC'] },
+    { name: 'solo', bars: 8, play: ['kick', 'realKick', 'brk', 'clap', 'ohat', 'rim', 'shaker', 'crash', 'fill', 'bass', 'sub', 'ep', 'guitar', 'leadSolo'] },
+    { name: 'break2', bars: 4, play: ['pad', 'kickIntro', 'voxBreak2', 'scratch', 'riser', 'vinyl'] },
+    { name: 'A3', bars: 8, play: ['kick', 'realKick', 'brk', 'clap', 'ohat', 'rim', 'shaker', 'crash', 'fill', 'bass', 'ep', 'guitar', 'voxA', 'brass', 'lead'] },
+    { name: 'B3', bars: 8, transpose: 2, play: ['kick', 'realKick', 'brk', 'clap', 'hat', 'ohat', 'shaker', 'crash', 'fill', 'bass', 'sub', 'ep', 'lead', 'brass', 'voxB', 'guitar'] },
+    { name: 'B4', bars: 8, transpose: 2, play: ['kick', 'realKick', 'brk', 'clap', 'hat', 'ohat', 'shaker', 'crash', 'fill', 'bass', 'sub', 'ep', 'leadSolo', 'brass', 'voxB', 'guitar'] },
+    { name: 'outro', bars: 4, play: ['pad', 'kickIntro', 'voxOutro', 'vinyl', 'shaker'] },
   ],
   loopTo: 1,
 };
@@ -201,10 +296,34 @@ export const RADIO_888: Track = {
       'A4 - - . C5 - D5 - - - . . . . . .', 'D5 - - . C5 - A4 - - - . . G4 - - .',
       'E4 - - - . . G4 - A4 - - - - - . .', 'C#5 - - - - - . . A4 - - - - - - -',
     ].join(' | ') },
+
+    // ---- second progression: Bbmaj7 | A7 | Dm9 | D7 | Gm9 | C13 | Fmaj7 | A7
+    epC: { ch: 'keys', sample: 'ep', legato: true, grid: ['A3+D4+F4', 'G3+C#4+E4', 'F3+A3+C4+E4', 'F#3+C4+E4', 'Bb3+D4+F4+A4', 'Bb3+E4+A4', 'A3+C4+E4', 'G3+C#4+E4']
+      .map((c) => `${c}! - - - - - - ${c}? - - - . . . . .`).join(' | ') },
+    bassC: { ch: 'bass', sample: 'sub', legato: true, grid: [['Bb1', 'F1'], ['A1', 'E1'], ['D2', 'A1'], ['D2', 'F#1'], ['G1', 'D2'], ['C2', 'G1'], ['F1', 'C2'], ['A1', 'C#2']]
+      .map(([x, y]) => `${x}! - - - - - . ${x} . . ${y} - - - . .`).join(' | ') },
+    leadC: { ch: 'lead', sample: 'lead', legato: true, gain: 0.7, grid: [
+      'F5 - - - . D5 - . C5 - - - . . . .', 'C#5 - - - - - . . E5 - - - . . . .',
+      'D5 - - . F5 - A5 - - - . . G5 - - .', 'F#5 - - - - - - - . . . . . . . .',
+      'D5 - - . Bb4 - - . A4 - - - . . . .', 'G4 - - - . E5 - - . . . . . . . .',
+      'C5 - - . A4 - - . E5 - - - . . . .', 'E5 - - - - - - - C#5 - - - - - - -',
+    ].join(' | ') },
+    soulD: { ch: 'pad', sample: 'soulC', legato: true, gain: 0.5, grid: [
+      'F4 - - - - - - - - - - - - - - -', 'E4 - - - - - - - - - - - - - - -', 'A4 - - - - - - - - - - - - - - -', 'F#4 - - - - - - - - - - - - - - -'].join(' | ') },
+    brkSparse: { ch: 'drums', sample: 'brkBig', slices: 64, srcBpm: 100, gain: 0.7, grid: '0 . . . . . . . 8 . . . . . . . | 0 . . . . . 6 . 8 . . . . . 14 .' },
+    voxD: { ch: 'vox', gain: 0.65, grid: [rest(1), '. . . . . . . . ahYes^-2 . . . . . . .', rest(1), 'scatDoom . . scatBap . . . . . . . . scr4 . . .'].join(' | ') },
   },
   song: [
     { name: 'A', bars: 4, play: ['brk', 'ep', 'bass', 'vinyl', 'vox', 'soul'] },
     { name: 'B', bars: 8, play: ['brk', 'kick', 'ep', 'bass', 'vinyl', 'vox', 'lead', 'soul'] },
+    { name: 'C', bars: 8, play: ['brk', 'epC', 'bassC', 'vinyl', 'vox'] },
+    { name: 'B2', bars: 8, play: ['brk', 'kick', 'ep', 'bass', 'vinyl', 'vox', 'soul'] },
+    { name: 'D', bars: 8, play: ['brkSparse', 'epC', 'bassC', 'vinyl', 'voxD', 'soulD'] },
+    { name: 'C2', bars: 8, play: ['brk', 'kick', 'epC', 'bassC', 'leadC', 'vinyl', 'vox'] },
+    { name: 'B3', bars: 8, play: ['brk', 'kick', 'ep', 'bass', 'vinyl', 'vox', 'lead', 'soul'] },
+    { name: 'C3', bars: 8, play: ['brk', 'epC', 'bassC', 'leadC', 'vinyl', 'voxD'] },
+    { name: 'B4', bars: 8, play: ['brk', 'kick', 'ep', 'bass', 'vinyl', 'vox', 'soul'] },
+    { name: 'A2', bars: 4, play: ['brkSparse', 'ep', 'bass', 'vinyl', 'soul'] },
   ],
   loopTo: 0,
 };

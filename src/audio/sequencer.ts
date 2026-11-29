@@ -24,7 +24,7 @@ export interface PatternDef {
   srcBpm?: number;
 }
 
-export interface Section { name: string; bars: number; play: string[]; }
+export interface Section { name: string; bars: number; play: string[]; /** semitones applied to pitched notes (key changes) */ transpose?: number; }
 
 export interface Track {
   id: string;
@@ -37,7 +37,7 @@ export interface Track {
   loopTo: number; // section index to loop back to
 }
 
-interface Ev { step: number; sample: string; rate: number; vel: number; len: number; stutter: number; slice?: number; }
+interface Ev { step: number; sample: string; rate: number; vel: number; len: number; stutter: number; slice?: number; pitched?: boolean; }
 interface Compiled { def: PatternDef; steps: number; events: Ev[][]; }
 
 const NOTE: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -81,7 +81,7 @@ function compile(def: PatternDef): Compiled {
       if (n !== null && def.sample) {
         const root = SAMPLE_ROOT[def.sample] ?? 60;
         const rate = Math.pow(2, (n + (def.transpose ?? 0) - root) / 12);
-        cur.push({ step: i, sample: def.sample, rate, vel, len: 1, stutter: 1 });
+        cur.push({ step: i, sample: def.sample, rate, vel, len: 1, stutter: 1, pitched: true });
       } else {
         // sample token with modifiers
         const m = /^([a-zA-Z0-9]+)(\^(-?\d+))?(~(\d+))?$/.exec(part);
@@ -199,7 +199,9 @@ export class Sequencer {
       if (!evs.length) continue;
       const swing = (c.def.swing ?? t.swing) * this.stepDur;
       const when = time + (this.step % 2 === 1 ? swing : 0);
-      for (const e of evs) {
+      const keyShift = sec.transpose ? Math.pow(2, sec.transpose / 12) : 1;
+      for (const e0 of evs) {
+        const e = e0.pitched && keyShift !== 1 ? { ...e0, rate: e0.rate * keyShift } : e0;
         const g = e.vel * (c.def.gain ?? 1);
         if (e.slice !== undefined) {
           const buf = this.eng.bank[e.sample];
