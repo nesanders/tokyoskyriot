@@ -1,0 +1,153 @@
+// Unified input: keyboard + mouse, gamepad and touch all feed the same action state.
+
+export type Action = 'jump' | 'shoot' | 'pass' | 'steal' | 'boost' | 'trick' | 'pause' | 'confirm' | 'back' | 'camReset';
+
+export interface Frame {
+  moveX: number; moveY: number; // -1..1, y = forward
+  camX: number; camY: number; // camera delta (radians-ish) this frame
+  down: Record<Action, boolean>;
+  pressed: Record<Action, boolean>;
+  released: Record<Action, boolean>;
+}
+
+const ACTIONS: Action[] = ['jump', 'shoot', 'pass', 'steal', 'boost', 'trick', 'pause', 'confirm', 'back', 'camReset'];
+const blank = (): Record<Action, boolean> => Object.fromEntries(ACTIONS.map((a) => [a, false])) as Record<Action, boolean>;
+
+export const KEYMAP: Record<string, Action[]> = {
+  Space: ['jump', 'confirm'],
+  KeyJ: ['shoot'], KeyK: ['pass'], KeyL: ['steal'], KeyE: ['steal'],
+  ShiftLeft: ['boost'], ShiftRight: ['boost'],
+  KeyQ: ['trick'], KeyI: ['trick'],
+  Escape: ['pause', 'back'], KeyP: ['pause'],
+  Enter: ['confirm'], Backspace: ['back'],
+  KeyC: ['camReset'],
+};
+
+export type Device = 'keyboard' | 'gamepad' | 'touch';
+
+export class Input {
+  frame: Frame = { moveX: 0, moveY: 0, camX: 0, camY: 0, down: blank(), pressed: blank(), released: blank() };
+  lastDevice: Device = 'keyboard';
+  private keys = new Set<string>();
+  private mouseBtn = new Set<number>();
+  private mouseDX = 0; private mouseDY = 0;
+  private prevDown = blank();
+  private touchMove = { x: 0, y: 0 };
+  private touchCam = { x: 0, y: 0 };
+  private touchBtns = new Set<Action>();
+  pointerLocked = false;
+  mouseSensitivity = 0.0028;
+  invertY = false;
+  touchUI: HTMLElement | null = null;
+
+  constructor(private canvas: HTMLElement) {
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      this.keys.add(e.code);
+      this.lastDevice = 'keyboard';
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('blur', () => { this.keys.clear(); this.mouseBtn.clear(); });
+    canvas.addEventListener('mousedown', (e) => {
+      this.mouseBtn.add(e.button);
+      this.lastDevice = 'keyboard';
+    });
+    window.addEventListener('mouseup', (e) => this.mouseBtn.delete(e.button));
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('mousemove', (e) => {
+      if (this.pointerLocked) { this.mouseDX += e.movementX; this.mouseDY += e.movementY; }
+    });
+    document.addEventListener('pointerlockchange', () => { this.pointerLocked = document.pointerLockElement === canvas; });
+    if (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) this.lastDevice = 'touch';
+    window.addEventListener('touchstart', () => { this.lastDevice = 'touch'; }, { passive: true });
+  }
+
+  requestPointerLock() {
+    if (this.lastDevice === 'touch') return;
+    try { (this.canvas as HTMLCanvasElement).requestPointerLock?.(); } catch { /* ignore */ }
+  }
+  exitPointerLock() { if (document.pointerLockElement) document.exitPointerLock(); }
+
+  // --- touch hooks (wired by TouchControls)
+  setTouchMove(x: number, y: number) { this.touchMove.x = x; this.touchMove.y = y; }
+  addTouchCam(dx: number, dy: number) { this.touchCam.x += dx; this.touchCam.y += dy; }
+  setTouchButton(a: Action, on: boolean) { if (on) this.touchBtns.add(a); else this.touchBtns.delete(a); }
+
+  poll() {
+    const f = this.frame;
+    const down = blank();
+    let mx = 0, my = 0;
+    const k = this.keys;
+    if (k.has('KeyW') || k.has('ArrowUp')) my += 1;
+    if (k.has('KeyS') || k.has('ArrowDown')) my -= 1;
+    if (k.has('KeyD') || k.has('ArrowRight')) mx += 1;
+    if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
+    for (const code of k) for (const a of KEYMAP[code] ?? []) down[a] = true;
+    if (this.mouseBtn.has(0) && this.pointerLocked) down.shoot = true;
+    if (this.mouseBtn.has(2) && this.pointerLocked) down.pass = true;
+    if (this.mouseBtn.has(1)) down.steal = true;
+    let cx = this.mouseDX * this.mouseSensitivity;
+    let cy = this.mouseDY * this.mouseSensitivity * (this.invertY ? -1 : 1);
+    this.mouseDX = this.mouseDY = 0;
+
+    // gamepad (standard mapping)
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const p of pads) {
+      if (!p || !p.connected) continue;
+      const dz = (v: number) => (Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82);
+      const lx = dz(p.axes[0] ?? 0), ly = dz(p.axes[1] ?? 0);
+      const rx = dz(p.axes[2] ?? 0), ry = dz(p.axes[3] ?? 0);
+      const b = (i: number) => !!p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.5);
+      const any = Math.abs(lx) + Math.abs(ly) + Math.abs(rx) + Math.abs(ry) > 0 || p.buttons.some((x) => x.pressed);
+      if (any) this.lastDevice = 'gamepad';
+      mx += lx; my -= ly;
+      cx += rx * 0.055; cy += ry * 0.04 * (this.invertY ? -1 : 1);
+      if (b(0)) { down.jump = true; down.confirm = true; }
+      if (b(2)) down.shoot = true;
+      if (b(1)) { down.pass = true; down.back = true; }
+      if (b(3)) down.steal = true;
+      if (b(6) || b(7)) down.boost = true;
+      if (b(4) || b(5)) down.trick = true;
+      if (b(9)) down.pause = true;
+      if (b(10) || b(11)) down.camReset = true;
+      if (b(12)) my += 1;
+      if (b(13)) my -= 1;
+      if (b(14)) mx -= 1;
+      if (b(15)) mx += 1;
+    }
+
+    // touch
+    mx += this.touchMove.x; my += this.touchMove.y;
+    cx += this.touchCam.x; cy += this.touchCam.y;
+    this.touchCam.x = this.touchCam.y = 0;
+    for (const a of this.touchBtns) down[a] = true;
+
+    const len = Math.hypot(mx, my);
+    if (len > 1) { mx /= len; my /= len; }
+    // edges and camera deltas accumulate until consumed by a simulation step
+    f.moveX = mx; f.moveY = my; f.camX += cx; f.camY += cy;
+    for (const a of ACTIONS) {
+      f.pressed[a] = f.pressed[a] || (down[a] && !this.prevDown[a]);
+      f.released[a] = f.released[a] || (!down[a] && this.prevDown[a]);
+      f.down[a] = down[a];
+    }
+    this.prevDown = down;
+  }
+
+  /** After a fixed-step update consumed this frame's edges, clear them so extra substeps don't repeat them. */
+  consumeEdges() {
+    const f = this.frame;
+    for (const a of ACTIONS) { f.pressed[a] = false; f.released[a] = false; }
+    f.camX = 0; f.camY = 0;
+  }
+
+  rumble(strength = 0.5, ms = 120) {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const p of pads) {
+      const act = (p as Gamepad | null)?.vibrationActuator as unknown as { playEffect?: (t: string, o: object) => void } | undefined;
+      act?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strength, weakMagnitude: strength * 0.6 });
+    }
+    if (this.lastDevice === 'touch' && navigator.vibrate) navigator.vibrate(Math.min(ms, 60));
+  }
+}

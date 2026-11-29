@@ -1,0 +1,664 @@
+import * as THREE from 'three';
+import { PHYS, HOOP, STYLE } from '../config';
+import { clamp, closestT, damp, dampAngle, hDist, hLen, wrapAngle } from '../core/math';
+import { Rail, QuarterPipe } from '../world/collision';
+import { CharacterModel, Look, AnimState, Pose } from './character';
+import { GameCtx, Intent, emptyIntent } from './types';
+import { toon } from '../render/toon';
+
+export interface SkaterStats {
+  speed: number; // 0.8..1.2 multipliers
+  shooting: number;
+  handling: number;
+  defense: number;
+  tricks: number;
+}
+
+export type Role = 'flash' | 'sniper' | 'bruiser';
+
+export interface SkaterDef {
+  name: string; look: Look; stats: SkaterStats; role: Role;
+}
+
+export type SkaterState = 'skate' | 'air' | 'grind' | 'dunk' | 'hang' | 'stun';
+
+const UP = new THREE.Vector3(0, 1, 0);
+const tmp = new THREE.Vector3();
+const tmp2 = new THREE.Vector3();
+
+export const SHOT_METER = 0.72; // seconds for a full shot meter
+export const SHOT_SWEET = 0.56; // where on the meter (0..1) the perfect release sits
+export const SHOT_PERFECT_WIN = 0.065;
+
+export class Skater {
+  readonly pos = new THREE.Vector3();
+  readonly vel = new THREE.Vector3();
+  readonly normal = new THREE.Vector3(0, 1, 0);
+  facing = 0;
+  state: SkaterState = 'skate';
+  grounded = true;
+  intent: Intent = emptyIntent();
+  model: CharacterModel;
+  shadow: THREE.Mesh;
+  isHuman = false;
+
+  // meters
+  boost = 0.5;
+  funk = 0;
+
+  // timers
+  airTime = 0;
+  coyote = 0;
+  stun = 0;
+  stealCd = 0;
+  catchCd = 0;
+  jumpBuffer = 0;
+  lastLand = 0;
+  wallBonk = 0;
+
+  // shooting
+  shootT = -1; // >=0 while charging a shot
+  aiReleaseAt = 0.5;
+
+  // grind
+  rail: Rail | null = null;
+  railS = 0; // distance along rail
+  railSign = 1;
+  railSpeed = 0;
+  railCd = 0;
+  lastRail: Rail | null = null;
+  grindTime = 0;
+
+  // dunk
+  dunkFrom = new THREE.Vector3();
+  dunkTo = new THREE.Vector3();
+  dunkT = 0;
+  dunkDur = 0.6;
+  dunkArc = 1.5;
+  dunkName = '';
+  dunkContested = false;
+  hangT = 0;
+
+  // tricks
+  spin = 0;
+  spinTarget = 0;
+  flip = 0;
+  vertAir = false;
+  airTricks: string[] = [];
+  combo = { names: [] as string[], points: 0, timer: 0, active: false };
+
+  anim: AnimState = { pose: 'skate', speed: 0, lean: 0, crouch: 0, stride: 0, dribble: false, shootCharge: 0, spin: 0, grindSide: 1, flip: 0 };
+  private prevYaw = 0;
+  boosting = false;
+  wantBall = 0;
+
+  constructor(public def: SkaterDef, public team: number, public slot: number) {
+    this.model = new CharacterModel(def.look);
+    const sg = new THREE.CircleGeometry(0.55, 16);
+    sg.rotateX(-Math.PI / 2);
+    this.shadow = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0x1a0b40, transparent: true, opacity: 0.45, depthWrite: false }));
+    this.shadow.renderOrder = 1;
+    void toon;
+  }
+
+  get name() { return this.def.name; }
+  hasBall(ctx: GameCtx) { return ctx.ball.owner === this; }
+  get shooting() { return this.shootT >= 0; }
+  get airborne() { return this.state === 'air' || this.state === 'dunk' || this.state === 'hang'; }
+
+  spawn(p: THREE.Vector3, facing: number) {
+    this.pos.copy(p);
+    this.vel.set(0, 0, 0);
+    this.facing = facing;
+    this.state = 'skate';
+    this.grounded = true;
+    this.shootT = -1;
+    this.rail = null;
+    this.stun = 0;
+    this.spin = this.spinTarget = 0;
+  }
+
+  // -------------------------------------------------------------------------
+  update(dt: number, ctx: GameCtx) {
+    const it = this.intent;
+    const w = ctx.world;
+    this.stealCd -= dt; this.catchCd -= dt; this.railCd -= dt; this.wallBonk -= dt;
+    this.jumpBuffer = it.jumpPressed ? 0.12 : this.jumpBuffer - dt;
+    this.wantBall -= dt;
+    const act = ctx.canAct();
+
+    if (this.stun > 0) {
+      this.stun -= dt;
+      if (this.stun <= 0 && this.state === 'stun') this.state = this.grounded ? 'skate' : 'air';
+    }
+
+    // ---- ball actions
+    if (act && this.state !== 'stun' && this.state !== 'dunk' && this.state !== 'hang') {
+      const has = this.hasBall(ctx);
+      if (has && it.shootPressed && !this.shooting) {
+        if (this.canDunk(ctx)) this.startDunk(ctx);
+        else this.startShot(ctx);
+      }
+      if (this.shooting) {
+        this.shootT += dt;
+        const charge = this.shootT / SHOT_METER;
+        const release = this.isHuman ? (!it.shoot || charge >= 1.15) : charge >= this.aiReleaseAt;
+        if (release || !has) {
+          if (has) {
+            const err = Math.abs(charge - SHOT_SWEET);
+            const perfect = err < SHOT_PERFECT_WIN;
+            const q = perfect ? 1 : clamp(1 - (err - SHOT_PERFECT_WIN) / 0.42, 0, 1);
+            ctx.releaseShot(this, q, perfect);
+          }
+          this.shootT = -1;
+        }
+      } else if (has && it.passPressed) {
+        ctx.pass(this, it.passTarget);
+      } else if (!has && it.passPressed && this.isHuman) {
+        ctx.callForBall(this);
+      }
+      if (!has && it.stealPressed && this.stealCd <= 0) {
+        this.stealCd = 0.75;
+        ctx.trySteal(this);
+      }
+    }
+
+    // ---- movement
+    switch (this.state) {
+      case 'dunk': this.updateDunk(dt, ctx); break;
+      case 'hang': this.updateHang(dt, ctx); break;
+      case 'grind': this.updateGrind(dt, ctx); break;
+      default: this.updateFree(dt, ctx);
+    }
+
+    // ---- meters
+    if (this.boosting) this.boost = Math.max(0, this.boost - PHYS.boostDrain * dt);
+    else this.boost = Math.min(1, this.boost + PHYS.boostRegen * dt);
+
+    // ---- combo banking
+    const c = this.combo;
+    if (c.active) {
+      if (this.state === 'skate') {
+        c.timer += dt;
+        if (c.timer > STYLE.comboWindow) this.bankCombo(ctx);
+      } else c.timer = 0;
+    }
+
+    void w;
+  }
+
+  // -------------------------------------------------------------------------
+  private updateFree(dt: number, ctx: GameCtx) {
+    const it = this.intent;
+    const w = ctx.world;
+    const canControl = this.state !== 'stun' && ctx.canAct();
+    const st = this.def.stats;
+    let mx = canControl ? it.moveX : 0, mz = canControl ? it.moveZ : 0;
+    const mag = Math.min(1, Math.hypot(mx, mz));
+    if (this.shooting) { mx *= 0.2; mz *= 0.2; }
+
+    this.boosting = canControl && it.boost && this.boost > 0.02 && mag > 0.2 && !this.shooting;
+
+    if (this.grounded) {
+      this.coyote = 0.12;
+      this.airTime = 0;
+      const steep = this.normal.y < 0.82;
+      const hs = hLen(this.vel);
+      if (!steep) {
+        const maxS = (this.boosting ? PHYS.boostSpeed : PHYS.maxSpeed * Math.max(0.35, mag)) * st.speed * (this.hasBall(ctx) ? 0.94 : 1);
+        let speed = hs;
+        let yaw = hs > 0.6 ? Math.atan2(this.vel.x, this.vel.z) : this.facing;
+        if (mag > 0.1) {
+          const target = Math.atan2(mx, mz);
+          const diff = wrapAngle(target - yaw);
+          if (Math.abs(diff) > 2.4 && speed > 4) {
+            speed = Math.max(0, speed - PHYS.brakeDecel * dt); // power-slide brake
+            if (speed < 4) yaw += Math.sign(diff) * 0.6;
+          } else {
+            const tr = PHYS.turnRate + (PHYS.turnRateFast - PHYS.turnRate) * clamp(speed / PHYS.boostSpeed, 0, 1);
+            yaw += clamp(diff, -tr * dt, tr * dt);
+            if (speed < maxS) speed = Math.min(maxS, speed + (this.boosting ? PHYS.boostAccel : PHYS.accel) * dt * (0.4 + 0.6 * mag));
+            else speed = damp(speed, maxS, 1.5, dt);
+          }
+        } else {
+          speed = Math.max(0, speed - PHYS.coastDecel * dt * (speed < 1 ? 3 : 1));
+        }
+        this.vel.x = Math.sin(yaw) * speed;
+        this.vel.z = Math.cos(yaw) * speed;
+        // keep on the tangent plane
+        this.vel.y = -(this.normal.x * this.vel.x + this.normal.z * this.vel.z) / this.normal.y;
+      } else if (mag > 0.1) {
+        // light steering on ramps: carve along the ramp
+        this.vel.x += mx * 6 * dt;
+        this.vel.z += mz * 6 * dt;
+      }
+      const hsNow = hLen(this.vel);
+      if (hsNow > 1) this.facing = dampAngle(this.facing, Math.atan2(this.vel.x, this.vel.z), 18, dt);
+      else if (mag > 0.2) this.facing = dampAngle(this.facing, Math.atan2(mx, mz), 10, dt);
+    } else {
+      this.coyote -= dt;
+      this.airTime += dt;
+      // air control
+      if (mag > 0.1) {
+        const ac = PHYS.airControl * (this.vertAir ? 1.3 : 1);
+        const before = hLen(this.vel);
+        this.vel.x += mx * ac * dt;
+        this.vel.z += mz * ac * dt;
+        const after = hLen(this.vel);
+        const cap = Math.max(before, PHYS.maxSpeed);
+        if (after > cap) { this.vel.x *= cap / after; this.vel.z *= cap / after; }
+      }
+      // tricks
+      if (canControl && it.trickPressed && !this.shooting) this.queueSpin(ctx);
+      if (this.boosting) { this.vel.x *= 1 + 0.4 * dt; this.vel.z *= 1 + 0.4 * dt; }
+    }
+
+    // jump
+    if (canControl && this.jumpBuffer > 0 && (this.grounded || this.coyote > 0) && this.state !== 'stun' && !this.shooting) {
+      this.jumpBuffer = 0;
+      this.coyote = 0;
+      const j = PHYS.jumpSpeed * (0.95 + 0.1 * st.tricks);
+      if (this.normal.y > 0.8) this.vel.y = Math.max(this.vel.y, 0) + j;
+      else { this.vel.addScaledVector(this.normal, j * 0.55); this.vel.y += j * 0.55; }
+      this.leaveGround(ctx, false);
+      ctx.sfx('jump', this.pos);
+    }
+
+    // integrate with substeps
+    const hs = hLen(this.vel) * dt;
+    const n = Math.max(1, Math.ceil(hs / PHYS.maxSubstep));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) {
+      this.step(h, ctx);
+      if (this.state === 'grind') break;
+    }
+
+    // rail magnetism + catch
+    if (!this.grounded && this.state === 'air' && !this.shooting) this.railAssist(dt, w, ctx);
+  }
+
+  private step(h: number, ctx: GameCtx) {
+    const w = ctx.world;
+    const p = this.pos, v = this.vel;
+    if (this.grounded) {
+      v.y -= PHYS.gravity * h;
+      // project onto tangent plane
+      const vn = v.dot(this.normal);
+      v.addScaledVector(this.normal, -vn);
+      let nx = p.x + v.x * h, nz = p.z + v.z * h;
+      let gNew = w.groundAt(nx, nz);
+      if (gNew - p.y > PHYS.stepHeight) {
+        // wall: resolve per axis
+        const gx = w.groundAt(nx, p.z), gz = w.groundAt(p.x, nz);
+        const bx = gx - p.y > PHYS.stepHeight, bz = gz - p.y > PHYS.stepHeight;
+        if (bx || (!bx && !bz)) { this.bonk(ctx, Math.abs(v.x)); v.x = -v.x * 0.25; nx = p.x; }
+        if (bz || (!bx && !bz)) { this.bonk(ctx, Math.abs(v.z)); v.z = -v.z * 0.25; nz = p.z; }
+        gNew = w.groundAt(nx, nz);
+      }
+      const disp = Math.hypot(nx - p.x, nz - p.z);
+      const predY = p.y + v.y * h;
+      if (predY > gNew + 0.02 + disp * 0.6) {
+        // the surface falls away beneath us
+        p.set(nx, predY, nz);
+        this.leaveGround(ctx, true);
+        return;
+      }
+      p.set(nx, gNew, nz);
+      const speed = v.length();
+      w.normalAt(nx, nz, this.normal);
+      v.addScaledVector(this.normal, -v.dot(this.normal));
+      const l = v.length();
+      if (l > 1e-4) v.multiplyScalar(speed / l);
+    } else {
+      v.y -= PHYS.gravity * h;
+      let nx = p.x + v.x * h, nz = p.z + v.z * h;
+      const ny = p.y + v.y * h;
+      let gNew = w.groundAt(nx, nz);
+      if (gNew - Math.max(ny, p.y) > PHYS.stepHeight) {
+        const gx = w.groundAt(nx, p.z), gz = w.groundAt(p.x, nz);
+        const bx = gx - p.y > PHYS.stepHeight, bz = gz - p.y > PHYS.stepHeight;
+        if (bx || (!bx && !bz)) { v.x = -v.x * 0.3; nx = p.x; }
+        if (bz || (!bx && !bz)) { v.z = -v.z * 0.3; nz = p.z; }
+        gNew = w.groundAt(nx, nz);
+      }
+      if (ny <= gNew) {
+        p.set(nx, gNew, nz);
+        w.normalAt(nx, nz, this.normal);
+        const vn = v.dot(this.normal);
+        v.addScaledVector(this.normal, -vn);
+        this.land(ctx, -vn);
+      } else p.set(nx, ny, nz);
+    }
+  }
+
+  private bonk(ctx: GameCtx, impact: number) {
+    if (impact > 6 && this.wallBonk <= 0) {
+      this.wallBonk = 0.3;
+      ctx.sfx('bonk', this.pos, Math.min(1, impact / 15));
+    }
+  }
+
+  private leaveGround(ctx: GameCtx, fromEdge: boolean) {
+    if (!this.grounded) return;
+    this.grounded = false;
+    if (this.state !== 'stun') this.state = 'air';
+    this.airTricks = [];
+    this.vertAir = false;
+    // vert launch off a quarter pipe lip: send the skater straight up
+    if (fromEdge && this.normal.y < 0.55 && this.vel.y > 2) {
+      tmp.copy(this.pos).addScaledVector(this.normal, -0.3);
+      const surf = ctx.world.surfaceAt(tmp.x, tmp.z) ?? ctx.world.surfaceAt(this.pos.x - this.normal.x * 0.6, this.pos.z - this.normal.z * 0.6);
+      if (surf instanceof QuarterPipe) {
+        const speed = this.vel.length();
+        const ux = surf.axis === 'x' ? surf.dir : 0, uz = surf.axis === 'z' ? surf.dir : 0;
+        const along = this.vel.x * ux + this.vel.z * uz;
+        this.vel.x -= ux * (along + 0.9);
+        this.vel.z -= uz * (along + 0.9);
+        const hs = hLen(this.vel);
+        this.vel.y = Math.sqrt(Math.max(4, speed * speed - hs * hs));
+        this.vertAir = true;
+        this.spinTarget += Math.PI; // automatic 180 to face back into the bowl
+        this.airTricks.push('VERT AIR');
+      }
+    }
+  }
+
+  private land(ctx: GameCtx, impact: number) {
+    this.grounded = true;
+    const unspun = Math.abs(this.spinTarget - this.spin);
+    const air = this.airTime;
+    this.spin = 0;
+    this.spinTarget = 0;
+    this.flip = 0;
+    if (this.state === 'stun') { /* stay stunned */ } else this.state = 'skate';
+    if (this.vertAir) this.facing = wrapAngle(this.facing + Math.PI);
+    if (unspun > 1.0 && this.stun <= 0) {
+      // bailed mid-spin
+      this.bail(ctx);
+    } else if (this.stun <= 0) {
+      if (air > 0.55) this.addTrick(ctx, this.airTricks.length ? this.airTricks.join(' + ') : air > 1.2 ? 'BIG AIR' : 'AIR', Math.round(air * STYLE.airPerSec + this.airTricks.length * 60));
+    }
+    this.vertAir = false;
+    if (impact > 3) ctx.sfx('land', this.pos, Math.min(1, impact / 12));
+    this.lastLand = ctx.time;
+    if (this.shooting && !this.hasBall(ctx)) this.shootT = -1;
+  }
+
+  bail(ctx: GameCtx) {
+    this.state = 'stun';
+    this.stun = 0.9;
+    this.vel.multiplyScalar(0.35);
+    this.shootT = -1;
+    this.combo = { names: [], points: 0, timer: 0, active: false };
+    if (this.hasBall(ctx)) ctx.fumble(this);
+    ctx.styleEvent(this, 'BAIL!', 0);
+    ctx.sfx('bail', this.pos);
+  }
+
+  knock(ctx: GameCtx, dir: THREE.Vector3, power: number) {
+    this.state = 'stun';
+    this.stun = 0.6 + power * 0.04;
+    this.vel.addScaledVector(dir, power);
+    this.shootT = -1;
+    if (this.rail) { this.rail = null; this.grounded = false; this.state = 'stun'; }
+  }
+
+  private queueSpin(ctx: GameCtx) {
+    const remaining = Math.abs(this.spinTarget - this.spin);
+    if (remaining > Math.PI * 1.2) return; // one queued spin at a time
+    const dir = this.spinTarget >= this.spin ? 1 : -1;
+    this.spinTarget += dir * Math.PI * 2;
+    const total = Math.round(Math.abs(this.spinTarget) / Math.PI) * 180 - (this.vertAir ? 180 : 0);
+    const names = ['', '', '360', '540', '720', '900', '1080'];
+    const nm = names[Math.min(6, Math.round(total / 180))] || `${total}`;
+    this.airTricks = this.airTricks.filter((t) => !/^\d+$/.test(t) && !/SPIN/.test(t));
+    this.airTricks.push(`${nm} SPIN`);
+    ctx.sfx('trick', this.pos);
+  }
+
+  private railAssist(dt: number, w: GameCtx['world'], ctx: GameCtx) {
+    if (this.railCd > 0 && this.lastRail) { /* still allow other rails */ }
+    for (const r of w.rails) {
+      if (r === this.lastRail && this.railCd > 0) continue;
+      const t = closestT(r.a, r.b, this.pos);
+      r.pointAt(t, tmp);
+      const hd = Math.hypot(this.pos.x - tmp.x, this.pos.z - tmp.z);
+      const dy = this.pos.y - tmp.y;
+      if (t <= 0.001 || t >= 0.999) continue;
+      if (hd < PHYS.railCatchRadius && dy > -0.4 && dy < 0.75 && this.vel.y < 2.5) {
+        this.startGrind(r, t * r.len, ctx);
+        return;
+      }
+      if (hd < PHYS.railMagnet && dy > 0 && dy < 1.8 && this.vel.y < 1) {
+        // gentle pull toward the rail line (horizontal)
+        const k = 7 * dt;
+        this.vel.x += (tmp.x - this.pos.x) * k * 2;
+        this.vel.z += (tmp.z - this.pos.z) * k * 2;
+      }
+    }
+  }
+
+  private startGrind(r: Rail, s: number, ctx: GameCtx) {
+    this.state = 'grind';
+    this.rail = r;
+    this.railS = s;
+    const along = this.vel.dot(r.dir);
+    this.railSign = along >= 0 ? 1 : -1;
+    if (Math.abs(along) < 0.5) {
+      tmp.set(Math.sin(this.facing), 0, Math.cos(this.facing));
+      this.railSign = tmp.dot(r.dir) >= 0 ? 1 : -1;
+    }
+    this.railSpeed = Math.max(PHYS.grindMinSpeed, Math.abs(along) * 1.05, hLen(this.vel) * 0.85);
+    this.grounded = false;
+    this.grindTime = 0;
+    this.anim.grindSide = Math.random() < 0.5 ? 1 : -1;
+    // landing on a rail mid-spin is fine: clear the spin
+    this.spin = this.spinTarget = 0;
+    if (this.airTricks.length) this.addTrick(ctx, this.airTricks.join(' + '), 60 * this.airTricks.length);
+    this.airTricks = [];
+    ctx.sfx('grindStart', this.pos);
+  }
+
+  private updateGrind(dt: number, ctx: GameCtx) {
+    const r = this.rail!;
+    const it = this.intent;
+    const canControl = ctx.canAct();
+    this.grindTime += dt;
+    const slope = r.dir.y * this.railSign;
+    this.railSpeed += -PHYS.grindAccelSlope * slope * dt - PHYS.grindFriction * dt;
+    this.boosting = canControl && it.boost && this.boost > 0.02;
+    if (this.boosting) this.railSpeed = Math.min(PHYS.boostSpeed + 2, this.railSpeed + 14 * dt);
+    this.railSpeed = clamp(this.railSpeed, 2.5, 26);
+    this.railS += this.railSpeed * this.railSign * dt;
+    r.pointAt(clamp(this.railS / r.len, 0, 1), this.pos);
+    this.vel.copy(r.dir).multiplyScalar(this.railSpeed * this.railSign);
+    this.facing = Math.atan2(this.vel.x, this.vel.z);
+
+    // style + sparks
+    this.addContinuous(ctx, 'GRIND', STYLE.grindPerSec * dt * (r.kind === 'coping' ? 1.2 : 1));
+    if (Math.random() < 0.6) {
+      tmp2.copy(this.vel).multiplyScalar(-0.15).add(UP);
+      ctx.sparks(this.pos, tmp2, 1);
+    }
+
+    const off = this.railS < 0 || this.railS > r.len;
+    if ((canControl && this.jumpBuffer > 0) || off) {
+      this.jumpBuffer = 0;
+      this.rail = null;
+      this.lastRail = r;
+      this.railCd = 0.45;
+      this.state = 'air';
+      this.grounded = false;
+      this.airTricks = [];
+      if (!off) {
+        this.vel.y = Math.max(this.vel.y, 0) + PHYS.jumpSpeed * 0.95;
+        this.vel.x += it.moveX * 4;
+        this.vel.z += it.moveZ * 4;
+        ctx.sfx('jump', this.pos);
+      } else {
+        this.vel.y = Math.max(this.vel.y, 0) + 3.2;
+      }
+      this.addTrick(ctx, r.kind === 'coping' ? 'COPING GRIND' : this.grindTime > 1.4 ? 'LONG GRIND' : 'RAIL GRIND', Math.round(this.grindTime * 40));
+      ctx.sfx('grindEnd', this.pos);
+    }
+  }
+
+  // ---- shooting / dunking --------------------------------------------------
+
+  canDunk(ctx: GameCtx): boolean {
+    const hoop = ctx.attackHoop(this.team);
+    const d = hDist(this.pos, hoop.rim);
+    // must be on the court side of the board
+    if ((this.pos.x - hoop.boardX) * hoop.toCourt < 0.2) return false;
+    if (this.state === 'skate') return d < HOOP.dunkRangeGround * (0.9 + 0.2 * this.def.stats.tricks) && hLen(this.vel) > 4.5;
+    if (this.state === 'air' || this.state === 'grind') return d < HOOP.dunkRangeAir && this.pos.y > 0.4;
+    return false;
+  }
+
+  private startDunk(ctx: GameCtx) {
+    const hoop = ctx.attackHoop(this.team);
+    this.state = 'dunk';
+    const fromRail = !!this.rail;
+    const wasAir = !this.grounded;
+    this.rail = null;
+    this.grounded = false;
+    this.dunkFrom.copy(this.pos);
+    this.dunkTo.copy(hoop.rim);
+    this.dunkTo.x += hoop.toCourt * 0.45;
+    this.dunkTo.y = hoop.rim.y - 1.95;
+    const d = this.dunkFrom.distanceTo(this.dunkTo);
+    this.dunkDur = 0.42 + d * 0.05;
+    this.dunkArc = 0.9 + Math.max(0, 2.5 - (this.dunkFrom.y - this.dunkTo.y) * 0.4);
+    this.dunkT = 0;
+    this.dunkContested = false;
+    const spinny = this.spinTarget !== this.spin;
+    this.dunkName = fromRail ? 'RAIL JAM' : spinny ? '360 JAM' : wasAir ? (this.vertAir ? 'SKY SLAM' : 'TOMAHAWK') : Math.random() < 0.5 ? 'WINDMILL' : 'POWER DUNK';
+    this.spin = 0;
+    this.spinTarget = this.dunkName === '360 JAM' || this.dunkName === 'WINDMILL' ? Math.PI * 2 : 0;
+    ctx.sfx('dunkStart', this.pos);
+  }
+
+  private updateDunk(dt: number, ctx: GameCtx) {
+    this.dunkT += dt;
+    const u = clamp(this.dunkT / this.dunkDur, 0, 1);
+    const e = 1 - (1 - u) * (1 - u);
+    this.pos.lerpVectors(this.dunkFrom, this.dunkTo, e);
+    this.pos.y += Math.sin(Math.PI * u) * this.dunkArc;
+    const hoop = ctx.attackHoop(this.team);
+    this.facing = dampAngle(this.facing, Math.atan2(hoop.rim.x - this.pos.x, hoop.rim.z - this.pos.z), 14, dt);
+    if (u > 0.5 && !this.dunkContested) {
+      this.dunkContested = true;
+      if (ctx.contestDunk(this)) return;
+    }
+    if (u >= 1) {
+      ctx.dunkSlam(this);
+      this.state = 'hang';
+      this.hangT = 0;
+      this.vel.set(0, 0, 0);
+      this.spin = this.spinTarget = 0;
+    }
+  }
+
+  private updateHang(dt: number, ctx: GameCtx) {
+    this.hangT += dt;
+    if (this.hangT > 0.28) {
+      this.state = 'air';
+      const hoop = ctx.attackHoop(this.team);
+      this.vel.set(hoop.toCourt * 2.5, -1, 0);
+      this.airTime = 0;
+      this.airTricks = [];
+    }
+  }
+
+  private startShot(ctx: GameCtx) {
+    this.shootT = 0;
+    if (this.grounded) {
+      this.vel.y = Math.max(0, this.vel.y) + PHYS.shotJumpSpeed;
+      this.vel.x *= 0.6; this.vel.z *= 0.6;
+      this.leaveGround(ctx, false);
+    }
+    ctx.sfx('shotStart', this.pos);
+  }
+
+  // ---- style ---------------------------------------------------------------
+
+  addTrick(ctx: GameCtx, name: string, pts: number) {
+    const c = this.combo;
+    if (!c.active) { c.active = true; c.names = []; c.points = 0; }
+    c.timer = 0;
+    c.names.push(name);
+    c.points += pts * this.def.stats.tricks;
+    ctx.styleEvent(this, name, Math.round(pts));
+  }
+
+  private addContinuous(ctx: GameCtx, _name: string, pts: number) {
+    const c = this.combo;
+    if (!c.active) { c.active = true; c.names = []; c.points = 0; }
+    c.timer = 0;
+    c.points += pts * this.def.stats.tricks;
+  }
+
+  bankCombo(ctx: GameCtx) {
+    const c = this.combo;
+    if (!c.active) return;
+    const mult = 1 + Math.max(0, c.names.length - 1) * 0.5;
+    const total = Math.round(c.points * mult);
+    this.boost = Math.min(1, this.boost + total * STYLE.boostPerPoint);
+    this.funk = Math.min(1, this.funk + total * STYLE.funkPerPoint);
+    ctx.comboBanked(this, total, c.names.slice());
+    c.active = false; c.names = []; c.points = 0; c.timer = 0;
+  }
+
+  // ---- visuals -------------------------------------------------------------
+
+  syncVisual(dt: number, ctx: GameCtx) {
+    const m = this.model;
+    m.root.position.copy(this.pos);
+    // spin toward target
+    if (this.spin !== this.spinTarget) {
+      const rate = 15 * dt;
+      const d = this.spinTarget - this.spin;
+      this.spin += Math.sign(d) * Math.min(Math.abs(d), rate);
+    }
+    m.root.rotation.y = this.facing;
+    // tilt with surface normal on ramps
+    const n = this.state === 'skate' ? this.normal : UP;
+    const tiltX = Math.atan2(n.z * Math.cos(this.facing) + n.x * Math.sin(this.facing), n.y);
+    const tiltZ = Math.atan2(n.x * Math.cos(this.facing) - n.z * Math.sin(this.facing), n.y);
+    m.root.rotation.order = 'YXZ';
+    m.root.rotation.x = damp(m.root.rotation.x, tiltX, 14, dt);
+    m.root.rotation.z = damp(m.root.rotation.z, -tiltZ, 14, dt);
+
+    const a = this.anim;
+    const hs = hLen(this.vel);
+    const yawRate = wrapAngle(this.facing - this.prevYaw) / Math.max(dt, 1e-4);
+    this.prevYaw = this.facing;
+    let pose: Pose = 'skate';
+    if (this.state === 'grind') pose = 'grind';
+    else if (this.state === 'dunk' || this.state === 'hang') pose = 'dunk';
+    else if (this.state === 'stun') pose = 'stun';
+    else if (this.shooting) pose = 'shoot';
+    else if (this.state === 'air') pose = 'air';
+    a.pose = pose;
+    a.speed = hs;
+    a.lean = clamp(yawRate * hs * 0.03, -1, 1);
+    a.crouch = this.boosting ? 0.45 : 0.12;
+    a.stride += dt * (2 + hs * 0.55) * (this.boosting ? 1.2 : 1);
+    a.dribble = this.hasBall(ctx) && this.state === 'skate' && !this.shooting;
+    a.shootCharge = this.shooting ? clamp(this.shootT / SHOT_METER, 0, 1) : 0;
+    a.spin = this.spin;
+    a.flip = this.flip;
+    m.update(dt, a);
+
+    // blob shadow
+    const g = ctx.world.groundAt(this.pos.x, this.pos.z);
+    this.shadow.position.set(this.pos.x, g + 0.03, this.pos.z);
+    const hgt = Math.max(0, this.pos.y - g);
+    const sc = clamp(1 - hgt * 0.12, 0.35, 1);
+    this.shadow.scale.setScalar(sc);
+    (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.45 * sc;
+    // keep shadows flat on ramps
+    const gn = ctx.world.normalAt(this.pos.x, this.pos.z, tmp);
+    this.shadow.quaternion.setFromUnitVectors(UP, gn);
+  }
+}

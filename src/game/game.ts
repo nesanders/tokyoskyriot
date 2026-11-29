@@ -1,0 +1,748 @@
+import * as THREE from 'three';
+import { BALL, COLORS, HOOP, MATCH, PHYS } from '../config';
+import { clamp, hDist, hLen, rand } from '../core/math';
+import type { Input } from '../core/input';
+import type { Arena } from '../world/arena';
+import type { World } from '../world/collision';
+import type { Hoop } from '../world/hoop';
+import { Ball, ShotInfo } from './ball';
+import { Skater, SHOT_METER, SkaterDef } from './skater';
+import { AIBrain } from './ai';
+import { ChaseCamera } from './camera';
+import type { GameCtx } from './types';
+import { Particles, Overlay } from '../render/fx';
+import type { HUD } from '../ui/hud';
+import type { AudioEngine } from '../audio/engine';
+import type { Sequencer } from '../audio/sequencer';
+import { inked, toon } from '../render/toon';
+
+export type Mode = 'match' | 'freeskate';
+type State = 'intro' | 'play' | 'scored' | 'end';
+
+const tmp = new THREE.Vector3();
+const tmp2 = new THREE.Vector3();
+const SPARK = [new THREE.Color(0xffe066), new THREE.Color(0xff9a1a), new THREE.Color(0xffffff)];
+const CONFETTI = [new THREE.Color(0xff2e88), new THREE.Color(0xffd400), new THREE.Color(0x1ee3ff), new THREE.Color(0x7a2cff), new THREE.Color(0xffffff)];
+
+export interface GameOpts {
+  scene: THREE.Scene; arena: Arena; input: Input; hud: HUD; overlay: Overlay;
+  audio: AudioEngine | null; music: Sequencer | null;
+  mode: Mode; teamA: SkaterDef[]; teamB: SkaterDef[];
+  difficulty: number; // 0..1
+  onEnd?: (score: [number, number]) => void;
+}
+
+export class Game implements GameCtx {
+  world: World; arena: Arena; ball = new Ball(); skaters: Skater[] = [];
+  brains = new Map<Skater, AIBrain>();
+  human!: Skater;
+  camera: ChaseCamera;
+  particles = new Particles(700);
+  time = 0;
+  score: [number, number] = [0, 0];
+  clock = MATCH.length;
+  shotClock = MATCH.shotClock;
+  possTeam = -1;
+  state: State = 'intro';
+  stateT = 0;
+  overtime = false;
+  inboundProtect = 0;
+  callRequest: Skater | null = null;
+  callTime = -9;
+  private marks = new Map<Skater, Skater>();
+  private markT = 0;
+  private nextInbound = -1;
+  private looseT = 0;
+  private countdown = 4;
+  private humanArrow: THREE.Mesh;
+  private carrierRing: THREE.Mesh;
+  private mateMarkers: THREE.Mesh[] = [];
+  styleScore = 0;
+  paused = false;
+  /** let the AI drive the player's skater too (attract mode / testing) */
+  autopilot = false;
+
+  constructor(public o: GameOpts) {
+    this.arena = o.arena;
+    this.world = o.arena.world;
+    this.camera = new ChaseCamera(innerWidth / innerHeight);
+    const sc = o.scene;
+    sc.add(this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points);
+
+    const defsA = o.mode === 'freeskate' ? o.teamA.slice(0, 1) : o.teamA;
+    const defsB = o.mode === 'freeskate' ? [] : o.teamB;
+    defsA.forEach((d, i) => this.addSkater(d, 0, i));
+    defsB.forEach((d, i) => this.addSkater(d, 1, i));
+    this.human = this.skaters[0];
+    this.human.isHuman = true;
+    for (const s of this.skaters) if (!s.isHuman) this.brains.set(s, new AIBrain(s, 0.55 + o.difficulty * 0.4 + (s.team === 0 ? 0.05 : 0)));
+
+    // markers
+    const arrowGeo = new THREE.ConeGeometry(0.16, 0.34, 4);
+    arrowGeo.rotateX(Math.PI);
+    this.humanArrow = inked(arrowGeo, toon(COLORS.teamA.main, { emissive: COLORS.teamA.main, emissiveIntensity: 0.6 }), 0.02);
+    sc.add(this.humanArrow);
+    for (const s of this.skaters) {
+      if (s.isHuman || s.team !== 0) continue;
+      const m = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.2, 3).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: 0x1ee3ff }));
+      m.userData.s = s;
+      this.mateMarkers.push(m);
+      sc.add(m);
+    }
+    const ringGeo = new THREE.RingGeometry(0.62, 0.78, 24);
+    ringGeo.rotateX(-Math.PI / 2);
+    this.carrierRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false }));
+    sc.add(this.carrierRing);
+
+    this.reset();
+  }
+
+  private addSkater(def: SkaterDef, team: number, slot: number) {
+    const s = new Skater(def, team, slot);
+    this.skaters.push(s);
+    this.o.scene.add(s.model.root, s.shadow);
+  }
+
+  dispose() {
+    const sc = this.o.scene;
+    for (const s of this.skaters) sc.remove(s.model.root, s.shadow);
+    sc.remove(this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points, this.humanArrow, this.carrierRing, ...this.mateMarkers);
+    this.o.audio?.loop('roll', 0);
+    this.o.audio?.loop('grind', 0);
+  }
+
+  reset() {
+    const sp = this.arena.spawns;
+    for (const s of this.skaters) {
+      const p = sp[s.team][s.slot % 3];
+      s.spawn(p, s.team === 0 ? Math.PI / 2 : -Math.PI / 2);
+    }
+    this.score = [0, 0];
+    this.clock = MATCH.length;
+    this.shotClock = MATCH.shotClock;
+    this.possTeam = -1;
+    this.overtime = false;
+    this.camera.snapBehind(this.human);
+    if (this.o.mode === 'freeskate') {
+      this.state = 'play';
+      this.ball.give(this.human);
+      this.o.hud.announce('FREE SKATE', '#1ee3ff', 'grind • air • dunk');
+    } else {
+      this.state = 'intro';
+      this.stateT = 0;
+      this.countdown = 4;
+      this.ball.reset(new THREE.Vector3(0, 1.4, 0));
+      this.ball.mesh.visible = true;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // GameCtx
+  attackHoop(team: number): Hoop {
+    if (this.o.mode === 'freeskate') return this.human.pos.x >= 0 ? this.arena.hoops[1] : this.arena.hoops[0];
+    return team === 0 ? this.arena.hoops[1] : this.arena.hoops[0];
+  }
+  defendHoop(team: number): Hoop { return team === 0 ? this.arena.hoops[0] : this.arena.hoops[1]; }
+  canAct() { return this.state === 'play' && !this.paused; }
+
+  releaseShot(s: Skater, quality: number, perfect: boolean) {
+    const hoop = this.attackHoop(s.team);
+    const from = this.ball.pos.clone();
+    const d = hDist(s.pos, hoop.rim);
+    const three = d > HOOP.threePointRadius;
+    let funk = false;
+    if (s.funk >= 1) { funk = true; s.funk = 0; perfect = true; quality = 1; }
+    // contest from nearest defender
+    let contest = 0;
+    for (const o of this.skaters) {
+      if (o.team === s.team) continue;
+      const od = hDist(o.pos, s.pos);
+      const c = clamp((2.4 - od) / 2.4, 0, 1) * (o.airborne ? 1.3 : 1);
+      contest = Math.max(contest, c);
+    }
+    const st = s.def.stats;
+    const speedPen = clamp((hLen(s.vel) - 4) / 12, 0, 1);
+    let err = (1 - quality) * 0.62 + (d * 0.011) / st.shooting + contest * 0.32 + speedPen * 0.12;
+    if (perfect) err = 0.02 + contest * 0.08 + d * 0.002;
+    if (funk) err = 0;
+    if (s.isHuman) err *= 0.92;
+    const target = hoop.rim.clone();
+    // aim error: depth (along shot direction) and lateral
+    tmp.subVectors(hoop.rim, from).setY(0).normalize();
+    const g1 = (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+    const g2 = (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+    target.addScaledVector(tmp, g1 * err * 1.1);
+    target.x += -tmp.z * g2 * err * 0.7;
+    target.z += tmp.x * g2 * err * 0.7;
+    target.y += 0.02;
+    const T = 0.72 + d * 0.042 + Math.max(0, hoop.rim.y - from.y) * 0.05;
+    const g = PHYS.ballGravity;
+    const v = new THREE.Vector3(
+      (target.x - from.x) / T,
+      (target.y - from.y + 0.5 * g * T * T) / T,
+      (target.z - from.z) / T,
+    );
+    this.ball.release(v, from);
+    this.ball.shot = { shooter: s, team: s.team, points: (three ? 3 : 2) + (funk ? 1 : 0), funk, dunk: false, t: 0, hoop, quality, blockable: true };
+    this.ball.funkGlow = funk ? 1 : 0;
+    if (s.isHuman) {
+      if (funk) { this.o.hud.call('FUNK SHOT!'); this.o.overlay.doFlash('#ff2ee0', 0.35); }
+      else if (perfect) this.o.hud.call('PERFECT!');
+      else if (quality > 0.75) this.o.hud.call('GOOD');
+      else this.o.hud.call(quality > 0.4 ? 'OKAY…' : 'BRICK?!');
+    }
+    this.sfx('shoot', s.pos);
+    if (funk) this.o.music?.stinger([{ s: 'vOh', rate: 1.2 }, { s: 'orch', ch: 'brass', at: 0 }], 1);
+  }
+
+  pass(s: Skater, target: Skater | null) {
+    const mates = this.skaters.filter((m) => m.team === s.team && m !== s && m.state !== 'stun');
+    if (!mates.length) return;
+    if (!target || target.team !== s.team) {
+      let ax = s.intent.moveX, az = s.intent.moveZ;
+      if (Math.hypot(ax, az) < 0.3) {
+        if (s.isHuman) { const b = this.camera.basis(); ax = b.fx; az = b.fz; } else { ax = Math.sin(s.facing); az = Math.cos(s.facing); }
+      }
+      const al = Math.hypot(ax, az) || 1;
+      let best = mates[0], bs = -99;
+      for (const m of mates) {
+        tmp.subVectors(m.pos, s.pos).setY(0);
+        const dist = tmp.length();
+        tmp.normalize();
+        const score = (tmp.x * ax + tmp.z * az) / al * 2 - dist * 0.03;
+        if (score > bs) { bs = score; best = m; }
+      }
+      target = best;
+    }
+    const from = this.ball.pos.clone();
+    const dist = from.distanceTo(target.pos);
+    const T = Math.max(0.22, dist / BALL.passSpeed);
+    const aim = target.pos.clone().addScaledVector(target.vel, T * 0.9);
+    aim.y = Math.max(aim.y, this.world.groundAt(aim.x, aim.z)) + 1.25;
+    const g = PHYS.ballGravity;
+    const v = new THREE.Vector3((aim.x - from.x) / T, (aim.y - from.y + 0.5 * g * T * T) / T, (aim.z - from.z) / T);
+    this.ball.release(v, from);
+    this.ball.pass = { from: s, to: target, t: 0 };
+    s.shootT = -1;
+    this.sfx('pass', s.pos);
+    if (s.isHuman) this.o.hud.call(`→ ${target.name}`);
+  }
+
+  trySteal(s: Skater) {
+    const b = this.ball;
+    this.sfx('swipe', s.pos, 0.5);
+    if (b.owner && b.owner.team !== s.team && this.inboundProtect <= 0) {
+      const c = b.owner;
+      const d = hDist(c.pos, s.pos);
+      if (d > BALL.stealRange || Math.abs(c.pos.y - s.pos.y) > 1.6) return;
+      let p = 0.34 * s.def.stats.defense / c.def.stats.handling;
+      if (c.shooting) p += 0.22;
+      if (c.state === 'grind' || c.state === 'dunk') p *= 0.4;
+      if (s.isHuman) p += 0.12;
+      if (c.isHuman) p *= 0.75;
+      // steals from behind are harder
+      tmp.set(Math.sin(c.facing), 0, Math.cos(c.facing));
+      tmp2.subVectors(s.pos, c.pos).setY(0).normalize();
+      if (tmp.dot(tmp2) < -0.3) p *= 0.6;
+      if (Math.random() < p) {
+        c.shootT = -1;
+        b.give(s);
+        this.possessionChange(s.team);
+        this.style(s, 'STEAL!', 150);
+        this.sfx('steal', s.pos);
+        if (s.isHuman || c.isHuman) this.o.hud.call(s.isHuman ? 'STEAL!' : `${s.name} STEALS!`);
+      }
+    }
+  }
+
+  dunkSlam(s: Skater) {
+    const hoop = this.attackHoop(s.team);
+    const funk = s.funk >= 1;
+    if (funk) s.funk = 0;
+    this.ball.release(new THREE.Vector3(0, -9, 0), tmp.copy(hoop.rim).setY(hoop.rim.y + 0.32));
+    this.ball.shot = { shooter: s, team: s.team, points: 2 + (funk ? 1 : 0), funk, dunk: true, t: 0, hoop, quality: 1, blockable: false };
+    this.ball.funkGlow = funk ? 1 : 0;
+    this.ball.noPickup.set(s, 0.8);
+    this.camera.shake(0.25, 0.3);
+    this.o.input.rumble(0.9, 220);
+    this.sfx('dunk', hoop.rim);
+    this.particles.burst(hoop.rim, 40, SPARK, 6, 0.8, 8);
+    // style for the dunk itself
+    s.addTrick(this, s.dunkName, 300);
+  }
+
+  contestDunk(s: Skater): boolean {
+    if (!this.ball.owner || this.ball.owner !== s) return false;
+    for (const d of this.skaters) {
+      if (d.team === s.team || d.state === 'stun') continue;
+      const hd = hDist(d.pos, s.pos);
+      const reach = d.pos.y + (d.airborne ? 2.7 : 2.25);
+      if (hd < 1.5 && reach > s.pos.y + 1.6) {
+        let p = 0.32 * d.def.stats.defense * (d.airborne ? 1.5 : 0.8) / s.def.stats.handling;
+        if (d.isHuman) p += 0.15;
+        if (s.funk >= 1) p = 0;
+        if (Math.random() < p) {
+          tmp.set(s.pos.x - d.pos.x, 0.4, s.pos.z - d.pos.z).normalize();
+          this.fumble(s, tmp);
+          s.state = 'air';
+          s.knock(this, tmp, 4);
+          this.style(d, 'STUFFED!', 250);
+          this.sfx('block', s.pos);
+          this.camera.shake(0.2, 0.25);
+          if (d.isHuman || s.isHuman) this.o.hud.call(d.isHuman ? 'STUFFED!' : `STUFFED BY ${d.name}!`);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  fumble(s: Skater, dir?: THREE.Vector3) {
+    if (this.ball.owner !== s) return;
+    const v = new THREE.Vector3(rand(-3, 3), 5, rand(-3, 3));
+    if (dir) v.addScaledVector(dir, 4);
+    this.ball.release(v, this.ball.pos.clone());
+    this.ball.noPickup.set(s, 0.7);
+    s.shootT = -1;
+  }
+
+  callForBall(s: Skater) {
+    this.callRequest = s;
+    this.callTime = this.time;
+    this.o.hud.call('HEY! PASS IT!');
+    this.o.audio?.fx('vHey', 0.6, 1.1);
+  }
+
+  private style(s: Skater, text: string, pts: number) { s.addTrick(this, text, pts); }
+
+  styleEvent(s: Skater, text: string, points: number) {
+    if (s.isHuman) this.o.hud.trick(text, points);
+  }
+
+  comboBanked(s: Skater, points: number, names: string[]) {
+    if (!s.isHuman) return;
+    this.styleScore += points;
+    this.o.hud.combo(names, points);
+    if (points > 0) this.o.audio?.fx('ding', 0.4, 1 + Math.min(1, names.length * 0.12));
+    if (s.funk >= 1 && !s.userFunkAnnounced) {
+      s.userFunkAnnounced = true;
+      this.o.hud.announce('FUNK READY', '#ff2ee0', 'next shot is a guaranteed +1');
+      this.o.music?.stinger([{ s: 'vYeah', rate: 1.1 }, { s: 'scratchChirp', ch: 'fx', at: 2 }]);
+    }
+    if (s.funk < 1) s.userFunkAnnounced = false;
+  }
+
+  sfx(name: string, pos?: THREE.Vector3, vol = 1) {
+    const a = this.o.audio;
+    if (!a || !a.ready) return;
+    let v = vol, pan = 0;
+    if (pos) {
+      const cam = this.camera.cam;
+      const d = cam.position.distanceTo(pos);
+      v *= clamp(1.2 - d / 35, 0.12, 1);
+      tmp.copy(pos).applyMatrix4(cam.matrixWorldInverse);
+      pan = clamp(tmp.x / 12, -0.8, 0.8);
+    }
+    switch (name) {
+      case 'jump': a.fx('thump', 0.35 * v, 1.4, pan); break;
+      case 'land': a.fx('land', 0.6 * v, 1, pan); break;
+      case 'bonk': a.fx('clank', 0.35 * v, 0.7, pan); a.fx('thump', 0.5 * v, 0.8, pan); break;
+      case 'bail': a.fx('scratchBaby', 0.6 * v, 1, pan); a.fx('land', 0.8 * v, 0.8, pan); break;
+      case 'trick': a.fx('whoosh', 0.45 * v, 1.2, pan); break;
+      case 'grindStart': a.fx('clank', 0.45 * v, 1.4, pan); break;
+      case 'grindEnd': a.fx('tick', 0.3 * v, 1, pan); break;
+      case 'dunkStart': a.fx('whoosh', 0.6 * v, 0.8, pan); break;
+      case 'shotStart': a.fx('tick', 0.25 * v, 1.2, pan); break;
+      case 'shoot': a.fx('whoosh', 0.35 * v, 1.5, pan); break;
+      case 'pass': a.fx('whoosh', 0.4 * v, 1.8, pan); break;
+      case 'swipe': a.fx('whoosh', 0.25 * v, 2.2, pan); break;
+      case 'steal': a.fx('scratchChirp', 0.6 * v, 1, pan); break;
+      case 'dunk': a.fx('clank', 0.8 * v, 0.6, pan); a.fx('thump', 1 * v, 0.6, pan); break;
+      case 'swish': a.fx('swish', 0.9 * v, 1, pan); break;
+      case 'rim': a.fx('clank', 0.6 * v, 1, pan); break;
+      case 'board': a.fx('thump', 0.6 * v, 1.6, pan); break;
+      case 'bounce': a.fx('bounce', 0.6 * v, 1, pan); break;
+      case 'dribble': a.fx('bounce', 0.3 * v, 1.1, pan); break;
+      case 'buzzer': a.fx('orch', 0.6, 0.5); break;
+      case 'check': a.fx('thump', 1 * v, 0.7, pan); a.fx('vUh', 0.6 * v, 1, pan); break;
+      case 'block': a.fx('thump', 0.9 * v, 1.3, pan); a.fx('vHey', 0.5 * v, 0.9, pan); break;
+    }
+  }
+
+  sparks(pos: THREE.Vector3, dir: THREE.Vector3, n: number) {
+    for (let i = 0; i < n; i++) this.particles.emit(pos, dir.clone().multiplyScalar(3), 3, SPARK[i % 3], 0.35, 14);
+  }
+
+  // ---------------------------------------------------------------------------
+  markOf(s: Skater): Skater | null { return this.marks.get(s) ?? null; }
+
+  private assignMarks() {
+    this.marks.clear();
+    for (const team of [0, 1]) {
+      const defenders = this.skaters.filter((s) => s.team === team && !s.isHuman);
+      let attackers = this.skaters.filter((s) => s.team !== team);
+      // the human covers whoever is nearest to them
+      const human = this.skaters.find((s) => s.team === team && s.isHuman);
+      if (human && attackers.length > defenders.length) {
+        const nearest = attackers.reduce((a, b) => (hDist(a.pos, human.pos) < hDist(b.pos, human.pos) ? a : b));
+        attackers = attackers.filter((a) => a !== nearest);
+      }
+      // greedy by slot so assignments are stable
+      const free = attackers.slice();
+      for (const d of defenders) {
+        if (!free.length) break;
+        let best = 0, bd = 1e9;
+        free.forEach((a, i) => { const dd = hDist(a.pos, d.pos) + (a.slot === d.slot ? -4 : 0); if (dd < bd) { bd = dd; best = i; } });
+        this.marks.set(d, free[best]);
+        free.splice(best, 1);
+      }
+    }
+  }
+
+  predictBall(maxT: number): THREE.Vector3 {
+    const b = this.ball;
+    const p = b.pos.clone();
+    const v = b.vel.clone();
+    const h = 0.05;
+    for (let t = 0; t < maxT; t += h) {
+      v.y -= PHYS.ballGravity * h;
+      p.addScaledVector(v, h);
+      const g = this.world.groundAt(p.x, p.z);
+      if (p.y < g + 1.5 && v.y < 0) break;
+      if (p.y < g) { p.y = g; break; }
+    }
+    return p;
+  }
+
+  private possessionChange(team: number) {
+    if (team !== this.possTeam) {
+      this.possTeam = team;
+      this.shotClock = MATCH.shotClock;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  update(dt: number) {
+    if (this.paused) return;
+    this.time += dt;
+    this.stateT += dt;
+    const o = this.o;
+    const f = o.input.frame;
+    this.inboundProtect -= dt;
+
+    // --- state machine
+    if (this.state === 'intro') {
+      const c = Math.ceil(3.2 - this.stateT);
+      if (c !== this.countdown && c >= 0) {
+        this.countdown = c;
+        if (c > 0) { o.hud.announce(String(c), '#ffffff'); o.audio?.fx('blipLo', 0.5); }
+      }
+      if (this.stateT >= 3.2) {
+        this.state = 'play';
+        o.hud.announce('TIP OFF!', '#ffd400');
+        o.audio?.fx('blipHi', 0.6);
+        o.music?.stinger([{ s: 'vGo', rate: 1 }, { s: 'scratchBaby', ch: 'fx', at: 2 }], 1);
+        this.ball.reset(new THREE.Vector3(0, 1.6, 0), new THREE.Vector3(rand(-0.3, 0.3), 10.5, rand(-0.6, 0.6)));
+      }
+    } else if (this.state === 'scored') {
+      if (this.stateT > MATCH.scoredPause) this.inbound();
+    } else if (this.state === 'play' && o.mode === 'match') {
+      if (this.clock > 0) {
+        this.clock -= dt;
+        if (this.clock <= 0) { this.clock = 0; this.sfx('buzzer'); }
+      }
+      if (this.ball.owner && this.possTeam >= 0) {
+        this.shotClock -= dt;
+        if (this.shotClock <= 0) this.shotClockViolation();
+      }
+      if (this.clock <= 0 && !this.ball.shot && !this.overtime) this.endRegulation();
+    }
+
+    // --- human intent
+    const h = this.human;
+    if (this.autopilot && !this.brains.has(h)) this.brains.set(h, new AIBrain(h, 0.8));
+    if (!this.autopilot && this.brains.has(h)) this.brains.delete(h);
+    const it = h.intent;
+    const b = this.camera.basis();
+    it.moveX = b.fx * f.moveY + b.rx * f.moveX;
+    it.moveZ = b.fz * f.moveY + b.rz * f.moveX;
+    it.jump = f.down.jump; it.jumpPressed = f.pressed.jump;
+    it.shoot = f.down.shoot; it.shootPressed = f.pressed.shoot; it.shootReleased = f.released.shoot;
+    it.passPressed = f.pressed.pass;
+    it.stealPressed = f.pressed.steal;
+    it.boost = f.down.boost;
+    it.trickPressed = f.pressed.trick;
+    it.passTarget = null;
+    if (this.autopilot) it.jump = false;
+
+    // --- AI
+    this.markT -= dt;
+    if (this.markT <= 0) { this.markT = 0.5; this.assignMarks(); }
+    for (const [s, brain] of this.brains) brain.update(dt, this);
+
+    // --- skaters
+    for (const s of this.skaters) s.update(dt, this);
+    this.collideSkaters();
+
+    // --- ball
+    const ball = this.ball;
+    const wasShot = ball.shot;
+    ball.update(dt, this.world, this.arena.hoops, {
+      onScore: (hoop, shot) => this.onScore(hoop, shot),
+      onRim: (st) => { this.sfx('rim', ball.pos, st); if (this.possTeam >= 0) { this.possTeam = -1; } },
+      onBoard: (st) => this.sfx('board', ball.pos, st),
+      onBounce: (st) => this.sfx('bounce', ball.pos, st),
+    });
+    if (ball.dribbleTick) { ball.dribbleTick = false; if (ball.owner) this.sfx('dribble', ball.pos, 0.7); }
+    if (wasShot && !ball.shot) ball.funkGlow = 0;
+    this.checkBlocks();
+    this.checkPickup();
+    // dead ball: loose for too long (stuck on a deck, etc.) -> turnover to the other team
+    if (o.mode === 'match' && this.state === 'play' && ball.free) {
+      this.looseT += dt;
+      if (this.looseT > 6) {
+        this.looseT = 0;
+        o.hud.announce('DEAD BALL', '#ffffff', 'turnover');
+        this.nextInbound = ball.lastTeam >= 0 ? 1 - ball.lastTeam : (Math.random() < 0.5 ? 0 : 1);
+        this.inbound();
+      }
+    } else this.looseT = 0;
+
+    // --- camera
+    const blockCam = this.state === 'intro';
+    this.camera.update(dt, h, this.world, blockCam ? 0 : f.camX, blockCam ? 0 : f.camY, f.pressed.camReset);
+    this.camera.fovKick = h.boosting ? 1 : h.state === 'grind' ? 0.4 : 0;
+    o.overlay.speed = h.boosting ? clamp((hLen(h.vel) - 9) / 8, 0, 1) : h.state === 'grind' ? 0.25 : 0;
+
+    // --- arena + fx
+    this.arena.update(dt, this.time);
+    this.particles.update(dt);
+
+    // --- audio loops
+    if (o.audio) {
+      const hs = hLen(h.vel);
+      o.audio.loop('roll', h.grounded && h.state !== 'grind' ? clamp(hs / 14, 0, 1) * 0.35 : 0, 0.7 + hs / 20, 500 + hs * 120);
+      o.audio.loop('grind', h.state === 'grind' ? 0.3 : 0, 0.8 + h.railSpeed / 30, 9000);
+    }
+  }
+
+  /** visual sync, once per rendered frame */
+  sync(dt: number) {
+    for (const s of this.skaters) s.syncVisual(dt, this);
+    const h = this.human;
+    this.humanArrow.position.set(h.pos.x, h.model.root.position.y + 2.55 + Math.sin(this.time * 5) * 0.06, h.pos.z);
+    this.humanArrow.rotation.y += dt * 3;
+    for (const m of this.mateMarkers) {
+      const s = m.userData.s as Skater;
+      m.position.set(s.pos.x, s.pos.y + 2.45, s.pos.z);
+    }
+    const ow = this.ball.owner;
+    this.carrierRing.visible = !!ow;
+    if (ow) {
+      const g = this.world.groundAt(ow.pos.x, ow.pos.z);
+      this.carrierRing.position.set(ow.pos.x, g + 0.04, ow.pos.z);
+      (this.carrierRing.material as THREE.MeshBasicMaterial).color.setHex(ow.team === 0 ? COLORS.teamA.main : COLORS.teamB.main);
+    }
+    // HUD
+    const hud = this.o.hud;
+    hud.setScore(this.score[0], this.score[1]);
+    hud.setClock(this.clock, this.overtime);
+    hud.setShotClock(this.o.mode === 'match' && this.possTeam >= 0 && this.ball.owner ? this.shotClock : null);
+    hud.setPossession(this.ball.owner ? this.ball.owner.team : -1);
+    hud.setMeters(h.boost, h.funk);
+    if (h.shooting) {
+      h.model.root.updateMatrixWorld();
+      tmp.copy(h.pos).setY(h.pos.y + 1.4).project(this.camera.cam);
+      hud.shotMeter((tmp.x * 0.5 + 0.5) * innerWidth, (-tmp.y * 0.5 + 0.5) * innerHeight, h.shootT / SHOT_METER);
+    } else hud.shotMeter(0, 0, null);
+  }
+
+  // ---------------------------------------------------------------------------
+  private collideSkaters() {
+    const ss = this.skaters;
+    const minD = PHYS.skaterRadius * 2;
+    for (let i = 0; i < ss.length; i++) {
+      for (let j = i + 1; j < ss.length; j++) {
+        const a = ss[i], c = ss[j];
+        if (a.state === 'dunk' || c.state === 'dunk' || a.state === 'grind' || c.state === 'grind') continue;
+        if (Math.abs(a.pos.y - c.pos.y) > 1.5) continue;
+        const dx = c.pos.x - a.pos.x, dz = c.pos.z - a.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d >= minD || d < 1e-4) continue;
+        const nx = dx / d, nz = dz / d;
+        const push = (minD - d) / 2;
+        a.pos.x -= nx * push; a.pos.z -= nz * push;
+        c.pos.x += nx * push; c.pos.z += nz * push;
+        const rv = (c.vel.x - a.vel.x) * nx + (c.vel.z - a.vel.z) * nz;
+        if (rv < 0) {
+          const imp = -rv * 0.6;
+          a.vel.x -= nx * imp; a.vel.z -= nz * imp;
+          c.vel.x += nx * imp; c.vel.z += nz * imp;
+        }
+        // body check
+        if (a.team !== c.team && this.state === 'play' && this.inboundProtect <= 0) {
+          for (const [hit, vic, sgn] of [[a, c, 1], [c, a, -1]] as const) {
+            if (!hit.boosting || this.ball.owner !== vic) continue;
+            const closing = Math.max(0, -rv);
+            if (closing < 7 && hLen(hit.vel) < 13) continue;
+            tmp.set(nx * sgn, 0.3, nz * sgn).normalize();
+            this.fumble(vic, tmp);
+            vic.knock(this, tmp, 6);
+            hit.boost = Math.max(0, hit.boost - 0.25);
+            this.style(hit, 'BODY CHECK!', 120);
+            this.sfx('check', vic.pos);
+            this.camera.shake(0.15, 0.2);
+            if (hit.isHuman || vic.isHuman) this.o.hud.call(hit.isHuman ? 'BODY CHECK!' : `CHECKED BY ${hit.name}!`);
+          }
+        }
+      }
+    }
+  }
+
+  private checkBlocks() {
+    const b = this.ball;
+    const shot = b.shot;
+    if (!shot || !shot.blockable || shot.t > 0.5 || shot.dunk) return;
+    for (const s of this.skaters) {
+      if (s.team === shot.team || !s.airborne) continue;
+      tmp.set(s.pos.x, s.pos.y + 2.3, s.pos.z);
+      if (tmp.distanceTo(b.pos) < 0.85 && Math.random() < 0.5 + 0.3 * s.def.stats.defense) {
+        b.vel.set(rand(-4, 4), -2, rand(-4, 4)).addScaledVector(tmp2.set(Math.sin(s.facing), 0, Math.cos(s.facing)), 5);
+        b.shot = null;
+        b.funkGlow = 0;
+        this.style(s, 'REJECTED!', 200);
+        this.sfx('block', b.pos);
+        if (s.isHuman || shot.shooter.isHuman) this.o.hud.call(s.isHuman ? 'REJECTED!' : `BLOCKED BY ${s.name}!`);
+        return;
+      }
+    }
+  }
+
+  private checkPickup() {
+    const b = this.ball;
+    if (!b.free || this.state === 'scored' || this.state === 'intro') return;
+    const shot = b.shot;
+    // a rising shot can't be caught (no goaltending, no catching your own jumper)
+    if (shot && (b.vel.y > 0 || b.pos.y > HOOP.rimHeight + 0.3) && shot.t < 1.6) return;
+    let best: Skater | null = null, bd = 1e9;
+    for (const s of this.skaters) {
+      if (s.state === 'stun' || s.state === 'dunk' || b.noPickup.has(s)) continue;
+      const reachY = s.pos.y + (s.airborne ? 1.5 : 1.05);
+      tmp.set(s.pos.x, reachY, s.pos.z);
+      const vert = b.pos.y - reachY;
+      const hd = hDist(s.pos, b.pos);
+      let r: number = BALL.pickupRadius;
+      if (b.pass) r = b.pass.to === s ? BALL.catchRadius : s.team !== b.pass.from.team ? 0.8 : 0.9;
+      if (hd < r && vert < 1.3 && vert > -1.5) {
+        const d = hd + Math.abs(vert) * 0.5;
+        if (d < bd) { bd = d; best = s; }
+      }
+    }
+    if (best) {
+      const intercepted = b.pass && b.pass.from.team !== best.team;
+      const wasLoose = !b.pass && !b.shot;
+      b.give(best);
+      this.possessionChange(best.team);
+      if (intercepted) {
+        this.style(best, 'INTERCEPT!', 140);
+        if (best.isHuman) this.o.hud.call('INTERCEPTED!');
+      } else if (wasLoose && best.isHuman) this.o.audio?.fx('blipHi', 0.25);
+      if (!best.isHuman && best.team === 0 && this.callRequest && this.time - this.callTime < 1.2) {
+        /* AI will pass on next think */
+      }
+    }
+  }
+
+  private onScore(hoop: Hoop, shot: ShotInfo | null) {
+    const o = this.o;
+    const scorerTeam = hoop.index === 1 ? 0 : 1;
+    let pts = 2;
+    let label = '2 POINTS';
+    let sub = '';
+    if (shot && shot.hoop === hoop) {
+      pts = shot.points;
+      if (shot.dunk) { label = shot.shooter.dunkName; sub = shot.funk ? 'FUNK JAM +1' : `${shot.shooter.name} • 2 PTS`; }
+      else if (shot.funk) { label = 'FUNK SHOT!'; sub = `${shot.shooter.name} • ${pts} PTS`; }
+      else if (pts >= 3) { label = '3 POINTER!'; sub = shot.shooter.name; }
+      else { label = shot.quality >= 0.99 ? 'SWISH!' : 'BUCKET!'; sub = shot.shooter.name; }
+      if (shot.shooter) shot.shooter.addTrick(this, pts >= 3 ? 'FROM DOWNTOWN' : 'SCORE', pts * 80);
+    }
+    hoop.swish();
+    this.sfx('swish', hoop.rim);
+    this.particles.burst(hoop.rim, 70, CONFETTI, 7, 1.8, 5);
+    if (o.mode === 'freeskate') {
+      o.hud.announce(label, '#1ee3ff', sub);
+      o.music?.stinger([{ s: 'vYeah' }]);
+      return;
+    }
+    this.score[scorerTeam] += pts;
+    const col = scorerTeam === 0 ? COLORS.teamA.css : COLORS.teamB.css;
+    o.hud.announce(label, col, sub);
+    o.overlay.doFlash(col, 0.25);
+    if (scorerTeam === 0) o.music?.stinger([{ s: 'vYeah', rate: 1 }, { s: 'scratchBaby', ch: 'fx', at: 4 }, { s: 'vHey', at: 8 }]);
+    else o.music?.stinger([{ s: 'vOh', rate: 0.8 }]);
+    this.state = 'scored';
+    this.stateT = 0;
+    this.nextInbound = 1 - scorerTeam;
+    this.possTeam = -1;
+    if (this.overtime) this.finish();
+  }
+
+  private inbound() {
+    const team = this.nextInbound;
+    const hoop = this.defendHoop(team);
+    const cands = this.skaters.filter((s) => s.team === team);
+    const s = cands.reduce((a, c) => (hDist(a.pos, hoop.rim) < hDist(c.pos, hoop.rim) ? a : c));
+    // place the inbounder under their own basket
+    s.pos.set(hoop.rim.x + hoop.toCourt * 2.5, 0, rand(-1, 1));
+    s.vel.set(hoop.toCourt * 3, 0, 0);
+    s.state = 'skate'; s.grounded = true; s.rail = null; s.stun = 0;
+    s.facing = hoop.toCourt > 0 ? Math.PI / 2 : -Math.PI / 2;
+    // push the scoring team back off the inbounder
+    for (const x of this.skaters) {
+      if (x.team === team) continue;
+      if (hDist(x.pos, s.pos) < 5) { x.pos.x += hoop.toCourt * 4; }
+    }
+    this.ball.give(s);
+    this.possessionChange(team);
+    this.shotClock = MATCH.shotClock;
+    this.inboundProtect = MATCH.inboundProtect;
+    this.state = 'play';
+    this.stateT = 0;
+    if (s.isHuman) this.camera.snapBehind(s);
+  }
+
+  private shotClockViolation() {
+    const o = this.o;
+    const owner = this.ball.owner;
+    if (!owner) return;
+    o.hud.announce('SHOT CLOCK', '#ff4d2e', 'turnover');
+    this.sfx('buzzer');
+    const other = this.skaters.filter((s) => s.team !== owner.team);
+    const s = other.reduce((a, c) => (hDist(a.pos, owner.pos) < hDist(c.pos, owner.pos) ? a : c));
+    this.ball.give(s);
+    this.possessionChange(s.team);
+    this.inboundProtect = MATCH.inboundProtect;
+  }
+
+  private endRegulation() {
+    if (this.score[0] === this.score[1]) {
+      this.overtime = true;
+      this.o.hud.announce('OVERTIME', '#ff2ee0', 'next bucket wins');
+      this.o.music?.stinger([{ s: 'orch', ch: 'brass' }, { s: 'vOh', at: 4 }]);
+    } else this.finish();
+  }
+
+  private finish() {
+    this.state = 'end';
+    this.stateT = 0;
+    const won = this.score[0] > this.score[1];
+    this.o.hud.announce(won ? 'VICTORY!' : 'DEFEAT', won ? '#ffd400' : '#ff4d2e', `${this.score[0]} — ${this.score[1]}`);
+    this.o.music?.stinger(won ? [{ s: 'vYeah' }, { s: 'orch', ch: 'brass', at: 4 }, { s: 'vHey', at: 8 }] : [{ s: 'vOh', rate: 0.7 }]);
+    setTimeout(() => this.o.onEnd?.(this.score), 3500);
+  }
+}
+
+declare module './skater' {
+  interface Skater { userFunkAnnounced?: boolean }
+}

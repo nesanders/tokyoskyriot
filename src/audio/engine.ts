@@ -1,0 +1,174 @@
+import { buildSampleBank, SampleBank } from './samples';
+
+export interface Channel {
+  gain: GainNode; pan: StereoPannerNode; delay: GainNode; verb: GainNode;
+}
+
+export interface PlayOpts {
+  rate?: number; gain?: number; pan?: number; dur?: number; channel?: string; offset?: number;
+}
+
+/** Root note (MIDI) each tonal sample was rendered at. */
+export const SAMPLE_ROOT: Record<string, number> = {
+  slap: 36, sub: 36, ep: 60, brass: 60, lead: 60, pad: 60, orch: 48, wah: 48,
+};
+
+const CHANNELS: Record<string, { gain: number; pan: number; delay: number; verb: number }> = {
+  drums: { gain: 0.9, pan: 0, delay: 0, verb: 0.08 },
+  perc: { gain: 0.55, pan: 0.25, delay: 0.05, verb: 0.12 },
+  bass: { gain: 0.85, pan: 0, delay: 0, verb: 0 },
+  keys: { gain: 0.42, pan: -0.2, delay: 0.15, verb: 0.25 },
+  brass: { gain: 0.5, pan: 0.15, delay: 0.1, verb: 0.22 },
+  lead: { gain: 0.36, pan: 0.1, delay: 0.25, verb: 0.25 },
+  guitar: { gain: 0.38, pan: 0.35, delay: 0.1, verb: 0.1 },
+  pad: { gain: 0.3, pan: 0, delay: 0, verb: 0.4 },
+  vox: { gain: 0.7, pan: 0, delay: 0.22, verb: 0.2 },
+  fx: { gain: 0.5, pan: 0, delay: 0.2, verb: 0.3 },
+};
+
+export class AudioEngine {
+  ctx: AudioContext;
+  bank: SampleBank = {};
+  ready = false;
+  master: GainNode;
+  music: GainNode;
+  sfx: GainNode;
+  musicFilter: BiquadFilterNode;
+  channels: Record<string, Channel> = {};
+  private delayIn: GainNode;
+  private verbIn: GainNode;
+  private loops = new Map<string, { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode }>();
+  musicVolume = 0.8;
+  sfxVolume = 0.9;
+
+  constructor() {
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    this.ctx = new AC({ latencyHint: 'interactive' });
+    const c = this.ctx;
+    const comp = c.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.18; comp.knee.value = 8;
+    this.master = c.createGain(); this.master.gain.value = 0.9;
+    this.master.connect(comp).connect(c.destination);
+
+    this.music = c.createGain(); this.music.gain.value = this.musicVolume;
+    this.musicFilter = c.createBiquadFilter(); this.musicFilter.type = 'lowpass'; this.musicFilter.frequency.value = 20000; this.musicFilter.Q.value = 0.8;
+    // gentle tape-ish saturation on the music bus
+    const sat = c.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) { const x = (i / 1023) * 2 - 1; curve[i] = Math.tanh(x * 1.3) / Math.tanh(1.3); }
+    sat.curve = curve;
+    this.music.connect(this.musicFilter).connect(sat).connect(this.master);
+    this.sfx = c.createGain(); this.sfx.gain.value = this.sfxVolume;
+    this.sfx.connect(this.master);
+
+    // send effects
+    this.delayIn = c.createGain();
+    const delay = c.createDelay(1.5); delay.delayTime.value = 0.33;
+    const fb = c.createGain(); fb.gain.value = 0.32;
+    const dlp = c.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 3500;
+    this.delayIn.connect(delay).connect(dlp).connect(fb).connect(delay);
+    dlp.connect(this.music);
+    this.delayNode = delay;
+    this.verbIn = c.createGain();
+    const verb = c.createConvolver();
+    verb.buffer = this.impulse(1.8);
+    this.verbIn.connect(verb).connect(this.music);
+
+    for (const [name, d] of Object.entries(CHANNELS)) {
+      const gain = c.createGain(); gain.gain.value = d.gain;
+      const pan = c.createStereoPanner(); pan.pan.value = d.pan;
+      const ds = c.createGain(); ds.gain.value = d.delay;
+      const vs = c.createGain(); vs.gain.value = d.verb;
+      gain.connect(pan).connect(this.music);
+      pan.connect(ds).connect(this.delayIn);
+      pan.connect(vs).connect(this.verbIn);
+      this.channels[name] = { gain, pan, delay: ds, verb: vs };
+    }
+  }
+  delayNode: DelayNode;
+
+  setTempo(bpm: number) {
+    this.delayNode.delayTime.setTargetAtTime((60 / bpm) * 0.75, this.ctx.currentTime, 0.05);
+  }
+
+  private impulse(seconds: number): AudioBuffer {
+    const c = this.ctx;
+    const len = Math.floor(seconds * c.sampleRate);
+    const b = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = b.getChannelData(ch);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+    }
+    return b;
+  }
+
+  async init(onProgress?: (p: number) => void) {
+    this.bank = await buildSampleBank(onProgress);
+    this.ready = true;
+  }
+
+  resume() { if (this.ctx.state !== 'running') void this.ctx.resume(); }
+
+  /** Schedule a sample on a music channel (or the sfx bus when channel === 'sfx'). */
+  play(name: string, when: number, o: PlayOpts = {}) {
+    const buf = this.bank[name];
+    if (!buf) return;
+    const c = this.ctx;
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = o.rate ?? 1;
+    const g = c.createGain();
+    g.gain.value = o.gain ?? 1;
+    let tail: AudioNode = g;
+    if (o.pan !== undefined && o.pan !== 0) {
+      const p = c.createStereoPanner(); p.pan.value = o.pan; g.connect(p); tail = p;
+    }
+    const dest = o.channel === 'sfx' || !o.channel ? this.sfx : this.channels[o.channel]?.gain ?? this.music;
+    src.connect(g);
+    tail.connect(dest);
+    const t = Math.max(when, c.currentTime);
+    src.start(t, o.offset ?? 0);
+    if (o.dur !== undefined) {
+      g.gain.setValueAtTime(o.gain ?? 1, t + o.dur);
+      g.gain.setTargetAtTime(0, t + o.dur, 0.03);
+      src.stop(t + o.dur + 0.25);
+    }
+    return src;
+  }
+
+  /** Fire-and-forget sound effect now. */
+  fx(name: string, gain = 1, rate = 1, pan = 0) {
+    if (!this.ready) return;
+    this.play(name, this.ctx.currentTime, { gain, rate: rate * (0.97 + Math.random() * 0.06), pan, channel: 'sfx' });
+  }
+
+  /** Continuous loop with controllable gain/rate (wheels, grind). */
+  loop(name: string, gain: number, rate = 1, cutoff = 20000) {
+    if (!this.ready) return;
+    let l = this.loops.get(name);
+    if (!l) {
+      const c = this.ctx;
+      const src = c.createBufferSource();
+      src.buffer = this.bank[name];
+      src.loop = true;
+      const g = c.createGain(); g.gain.value = 0;
+      const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cutoff;
+      src.connect(f).connect(g).connect(this.sfx);
+      src.start();
+      l = { src, gain: g, filter: f };
+      this.loops.set(name, l);
+    }
+    const t = this.ctx.currentTime;
+    l.gain.gain.setTargetAtTime(gain, t, 0.05);
+    l.src.playbackRate.setTargetAtTime(rate, t, 0.05);
+    l.filter.frequency.setTargetAtTime(cutoff, t, 0.05);
+  }
+
+  setMusicVolume(v: number) { this.musicVolume = v; this.music.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); }
+  setSfxVolume(v: number) { this.sfxVolume = v; this.sfx.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); }
+  /** Muffle music (pause menus, replays). 0 = clear, 1 = fully muffled */
+  muffle(amount: number) {
+    const f = 20000 * Math.pow(0.02, amount);
+    this.musicFilter.frequency.setTargetAtTime(f, this.ctx.currentTime, 0.12);
+  }
+}
