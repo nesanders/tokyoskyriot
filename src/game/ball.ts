@@ -148,27 +148,15 @@ export class Ball {
     this.shadow.scale.setScalar(sc);
   }
 
-  private holdPose(dt: number) {
+  private holdPose(_dt: number) {
     const s = this.owner!;
     const m = s.model;
     m.root.updateMatrixWorld(true);
-    m.handWorld(tmp, 'R');
-    if (s.state === 'skate' && !s.shooting) {
-      // dribble: ball bounces between hand and floor
-      const ph = (s.anim.stride * 0.9 + this.heldT * 7) % (Math.PI * 2);
-      const t = Math.abs(Math.sin(ph));
-      const ground = s.pos.y + BALL.radius;
-      this.pos.copy(tmp);
-      tmp2.set(Math.sin(s.facing), 0, Math.cos(s.facing));
-      this.pos.addScaledVector(tmp2, 0.22);
-      this.pos.y = ground + (tmp.y - 0.12 - ground) * t;
-      if (t < 0.08 && this.heldT > 0.1 && Math.random() < 0.3) this.dribbleTick = true;
-    } else {
-      this.pos.copy(tmp);
-      tmp2.set(Math.sin(s.facing), 0, Math.cos(s.facing));
-      if (s.shooting || s.state === 'dunk') this.pos.y += 0.1;
-      this.pos.addScaledVector(tmp2, 0.08);
-    }
+    tmp2.set(Math.sin(s.facing), 0, Math.cos(s.facing));
+    const mode = s.state === 'skate' && !s.shooting ? 'dribble'
+      : s.shooting || (s.state === 'dunk' && s.dunkName === 'POWER DUNK') ? 'two' : 'hand';
+    m.animator.ballPos(this.pos, s.pos.y, mode, tmp2);
+    if (mode === 'dribble' && m.animator.dribbleContact) this.dribbleTick = true;
     this.spinRate = 0;
   }
   dribbleTick = false;

@@ -12,6 +12,7 @@ import { Menu, MenuScreen } from './ui/menu';
 import { TouchControls } from './ui/touch';
 import { Overlay } from './render/fx';
 import { Post } from './render/post';
+import { beatClock } from './game/anim';
 import { AudioEngine } from './audio/engine';
 import { Sequencer } from './audio/sequencer';
 import { MATCH_TRACKS, RADIO_888 } from './audio/tracks';
@@ -305,6 +306,7 @@ function frame(now: number) {
   frameAvg = frameAvg * 0.95 + dt * 1000 * 0.05;
   input.poll();
   const f = input.frame;
+  beatClock.beats = music?.playing ? music.beats : now / 500;
 
   if (!arena) return;
   if ((window as unknown as { __freeze?: boolean }).__freeze) return;
@@ -351,4 +353,4 @@ requestAnimationFrame(frame);
 void init();
 
 // debug handle for testing in the console
-(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post };
+(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock };

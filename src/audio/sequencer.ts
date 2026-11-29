@@ -136,6 +136,13 @@ export class Sequencer {
     this.playing = false;
   }
 
+  /** Continuous beat position (quarter notes since start) for syncing animation to the music. */
+  get beats(): number {
+    if (!this.playing || !this.track) return 0;
+    const sinceNext = (this.nextTime - this.eng.ctx.currentTime) / this.stepDur;
+    return Math.max(0, (this.abs - sinceNext) / 4);
+  }
+
   get stepDur() { return 60 / (this.track?.bpm ?? 120) / 4; }
 
   /** Time of the next beat (quarter note) for quantised stingers. */

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { toon, addOutline } from '../render/toon';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { clamp, damp, lerp } from '../core/math';
+import { Animator, AnimInput } from './anim';
 
 // Stylised skater: chunky shoes/skates, big hands, oversized head gear. Built from
 // primitives in a joint hierarchy so it can be animated procedurally.
@@ -12,21 +12,6 @@ export interface Look {
   hairStyle: 'spikes' | 'afro' | 'cap' | 'buns' | 'mohawk';
   headphones: boolean; goggles: boolean; number: number;
   eyes?: number; brow?: number; mouth?: 'grin' | 'smirk' | 'flat'; shirt?: number;
-}
-
-export type Pose = 'skate' | 'air' | 'grind' | 'shoot' | 'dunk' | 'stun' | 'tag';
-
-export interface AnimState {
-  pose: Pose;
-  speed: number; // horizontal speed
-  lean: number; // -1..1 turning lean
-  crouch: number; // 0..1
-  stride: number; // phase accumulator
-  dribble: boolean;
-  shootCharge: number; // 0..1
-  spin: number; // extra yaw from tricks
-  grindSide: number; // -1 / 1 stance
-  flip: number;
 }
 
 const rbox = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2, h / 2, d / 2));
@@ -88,8 +73,7 @@ export class CharacterModel {
   shinL = new THREE.Group(); shinR = new THREE.Group();
   footL = new THREE.Group(); footR = new THREE.Group();
   private hipH = 0.95;
-  private t = 0;
-  private anim = { crouch: 0, lean: 0, armUp: 0, tuck: 0, stance: 0 };
+  animator!: Animator;
 
   /** add a rigid part to a joint (merged later) */
   private p(j: THREE.Object3D, geo: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, glow = false) {
@@ -193,6 +177,10 @@ export class CharacterModel {
     }
     this.optimize();
     this.root.traverse((o) => { o.frustumCulled = false; });
+    this.animator = new Animator({
+      body: this.body, torso: this.torso, head: this.head, armL: this.armL, armR: this.armR, foreL: this.foreL, foreR: this.foreR,
+      handL: this.handL, handR: this.handR, legL: this.legL, legR: this.legR, shinL: this.shinL, shinR: this.shinR, footL: this.footL, footR: this.footR,
+    }, this.hipH);
   }
 
   /**
@@ -284,71 +272,9 @@ export class CharacterModel {
     }
   }
 
-  /** Procedural animation. dt in seconds. */
-  update(dt: number, s: AnimState) {
-    this.t += dt;
-    const a = this.anim;
-    const pose = s.pose;
-    const crouchTarget = pose === 'grind' ? 0.55 : pose === 'air' ? 0.35 : pose === 'shoot' ? 0.1 : pose === 'stun' ? 0.7 : s.crouch;
-    a.crouch = damp(a.crouch, crouchTarget, 12, dt);
-    a.lean = damp(a.lean, pose === 'skate' ? s.lean : 0, 8, dt);
-    a.armUp = damp(a.armUp, pose === 'shoot' ? 0.6 + s.shootCharge * 0.5 : pose === 'dunk' ? 1.2 : 0, 14, dt);
-    a.tuck = damp(a.tuck, pose === 'air' ? 1 : 0, 9, dt);
-    a.stance = damp(a.stance, pose === 'grind' ? s.grindSide : 0, 12, dt);
-
-    // stride: alternating push, amplitude by speed
-    const amp = pose === 'skate' ? clamp(s.speed / 11, 0, 1.2) : 0;
-    const ph = s.stride;
-    const push = Math.sin(ph);
-
-    this.body.position.y = this.hipH - a.crouch * 0.28 + (pose === 'skate' ? Math.abs(Math.cos(ph)) * 0.025 * amp : 0);
-    this.body.rotation.set(0, 0, 0);
-    this.body.rotation.y = s.spin + a.stance * (Math.PI / 2);
-    this.body.rotation.z = -a.lean * 0.35;
-    this.body.rotation.x = s.flip;
-    this.torso.rotation.x = 0.25 + a.crouch * 0.45 + amp * 0.12 - a.armUp * 0.25;
-    this.torso.rotation.y = -push * 0.18 * amp;
-    this.head.rotation.x = -this.torso.rotation.x * 0.6;
-
-    // legs
-    const legSwing = push * 0.55 * amp;
-    const legOut = 0.18 * amp;
-    const kneeBend = 0.35 + a.crouch * 1.0;
-    this.legL.rotation.set(-kneeBend * 0.6 + legSwing * 0.3 - a.tuck * 0.8, 0, legOut * Math.max(0, push) + 0.04);
-    this.legR.rotation.set(-kneeBend * 0.6 - legSwing * 0.3 - a.tuck * 0.5, 0, -legOut * Math.max(0, -push) - 0.04);
-    this.shinL.rotation.x = kneeBend + a.tuck * 1.2;
-    this.shinR.rotation.x = kneeBend + a.tuck * 0.9;
-    this.footL.rotation.x = -(this.legL.rotation.x + this.shinL.rotation.x);
-    this.footR.rotation.x = -(this.legR.rotation.x + this.shinR.rotation.x);
-    if (pose === 'grind') {
-      // spread stance across the rail
-      this.legL.rotation.z = 0.32; this.legR.rotation.z = -0.32;
-      this.footL.rotation.z = -0.32; this.footR.rotation.z = 0.32;
-    } else {
-      this.footL.rotation.z = -this.legL.rotation.z;
-      this.footR.rotation.z = -this.legR.rotation.z;
-    }
-
-    // arms: swing opposite to legs; carry ball; shoot; dunk; balance on grinds
-    const swing = -push * 0.7 * amp;
-    let lx = swing, rx = -swing, lz = 0.18, rz = -0.18, lf = -0.5, rf = -0.5;
-    if (pose === 'grind') { lz = 1.25; rz = -1.25; lx = 0.2; rx = 0.2; lf = -0.2; rf = -0.2; }
-    if (pose === 'air') { lz = 0.7 + Math.sin(this.t * 9) * 0.1; rz = -0.7; lx = -0.6; rx = -0.6; }
-    if (pose === 'stun') { lz = 0.9 + Math.sin(this.t * 20) * 0.6; rz = -0.9 - Math.sin(this.t * 20) * 0.6; }
-    if (s.dribble && pose === 'skate') {
-      // right hand pumps the dribble
-      rx = -0.7 + Math.sin(this.t * 14) * 0.25; rf = -0.6;
-    }
-    if (a.armUp > 0.01) {
-      const u = a.armUp;
-      lx = lerp(lx, -2.6, clamp(u, 0, 1)); rx = lerp(rx, -2.7, clamp(u, 0, 1));
-      lf = lerp(lf, -0.6, clamp(u, 0, 1)); rf = lerp(rf, -0.9 + (s.shootCharge > 0.95 ? 0.9 : 0), clamp(u, 0, 1));
-      lz = lerp(lz, 0.25, clamp(u, 0, 1)); rz = lerp(rz, -0.15, clamp(u, 0, 1));
-    }
-    this.armL.rotation.set(lx, 0, lz);
-    this.armR.rotation.set(rx, 0, rz);
-    this.foreL.rotation.x = lf;
-    this.foreR.rotation.x = rf;
+  /** Procedural animation (see anim.ts). */
+  update(dt: number, input: AnimInput) {
+    this.animator.update(dt, input);
   }
 
   /** World position of the right hand (for ball attachment). */

@@ -232,12 +232,14 @@ export class Game implements GameCtx {
     this.ball.release(v, from);
     this.ball.pass = { from: s, to: target, t: 0 };
     s.shootT = -1;
+    s.model.animator.trigger('pass');
     this.sfx('pass', s.pos);
     if (s.isHuman) this.o.hud.call(`→ ${target.name}`);
   }
 
   trySteal(s: Skater) {
     const b = this.ball;
+    s.model.animator.trigger('swipe');
     this.sfx('swipe', s.pos, 0.5);
     if (b.owner && b.owner.team !== s.team && this.inboundProtect <= 0) {
       const c = b.owner;
@@ -667,6 +669,7 @@ export class Game implements GameCtx {
     }
     if (best) {
       const intercepted = b.pass && b.pass.from.team !== best.team;
+      if (b.pass || b.vel.lengthSq() > 30) best.model.animator.trigger('catch');
       const wasLoose = !b.pass && !b.shot;
       b.give(best);
       this.possessionChange(best.team);
@@ -695,6 +698,10 @@ export class Game implements GameCtx {
       if (shot.shooter) shot.shooter.addTrick(this, pts >= 3 ? 'FROM DOWNTOWN' : 'SCORE', pts * 80);
     }
     hoop.swish();
+    if (shot && !shot.dunk) {
+      shot.shooter.model.animator.trigger('celebrate');
+      for (const m of this.skaters) if (m.team === shot.team && m !== shot.shooter && Math.random() < 0.5) setTimeout(() => m.model.animator.trigger('celebrate'), 200 + Math.random() * 400);
+    }
     this.hype = Math.max(this.hype, 0.6);
     this.sfx('swish', hoop.rim);
     this.particles.burst(hoop.rim, 70, CONFETTI, 7, 1.8, 5);
