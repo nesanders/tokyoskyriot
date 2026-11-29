@@ -4,10 +4,12 @@ import '@fontsource/rubik-mono-one';
 import './style.css';
 import * as THREE from 'three';
 import { Input } from './core/input';
-import { ARENAS, getArena } from './world/arenas';
+import { ARENAS, getArena, arenaKey } from './world/arenas';
 import type { Arena } from './world/kit';
 import { Game, Mode } from './game/game';
-import { RAIDERS, KOI } from './game/roster';
+import { TEAMS, Team, teamById, homeTeam, applyTeams } from './game/teams';
+import { CharacterModel } from './game/character';
+import type { AnimInput } from './game/anim';
 import { HUD } from './ui/hud';
 import { Menu, MenuScreen } from './ui/menu';
 import { TouchControls } from './ui/touch';
@@ -17,12 +19,12 @@ import { beatClock } from './game/anim';
 import { AudioEngine } from './audio/engine';
 import { Sequencer } from './audio/sequencer';
 import { ALL_TRACKS, MATCH_TRACKS, RADIO_888 } from './audio/tracks';
-import { GAME_TITLE, GAME_SUBTITLE, MATCH } from './config';
+import { GAME_TITLE, GAME_SUBTITLE, MATCH, COLORS } from './config';
 
 // ---------------------------------------------------------------------------
 // settings
 // ---------------------------------------------------------------------------
-interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; arena?: string; }
+interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; arena?: string; team?: string; rival?: string; }
 const QUALITY = ['AUTO', 'LOW', 'MEDIUM', 'HIGH'];
 // AUTO = MEDIUM effects with dynamic resolution
 const DIFF = ['CHILL', 'STREET', 'LEGEND'];
@@ -66,7 +68,7 @@ const touch = new TouchControls(app, input);
 
 const scene = new THREE.Scene();
 let arena: Arena;
-let arenaId = 'skydeck';
+let arenaId = '';
 let audio: AudioEngine | null = null;
 let music: Sequencer | null = null;
 let game: Game | null = null;
@@ -81,7 +83,10 @@ async function init() {
   ]).catch(() => undefined);
   progress(0.15, 'spraying the walls…');
   await new Promise((r) => setTimeout(r, 30));
-  setArena(ARENAS.some((a) => a.id === settings.arena) ? settings.arena! : 'skydeck');
+  if (!ARENAS.some((a) => a.id === settings.arena)) settings.arena = 'skydeck';
+  settings.team = teamById(settings.team).id;
+  applyTeams(teamById(settings.team), rivalFor(teamById(settings.team)));
+  setArena(settings.arena!);
   applyQuality();
   progress(0.35, 'sampling the breaks…');
   try {
@@ -125,9 +130,9 @@ menu.onMove = uiBlip;
 menu.onSelect = uiSelect;
 
 function setArena(id: string) {
-  if (arena && arenaId === id) return;
+  if (arena && arenaId === arenaKey(id)) return;
   if (arena) scene.remove(arena.group);
-  arenaId = id;
+  arenaId = arenaKey(id);
   arena = getArena(id);
   arena.ambientInteractives = true;
   scene.add(arena.group);
@@ -140,14 +145,82 @@ function arenaMenu(mode: Mode) {
   const items = ARENAS.map((a) => ({
     label: a.name,
     focus: () => setArena(a.id),
-    action: () => { settings.arena = a.id; saveSettings(settings); setArena(a.id); startGame(mode); },
+    action: () => { settings.arena = a.id; saveSettings(settings); setArena(a.id); crewMenu(mode); },
   }));
   menu.show({
     title: 'CHOOSE A COURT', subtitle: mode === 'match' ? 'QUICK MATCH • 3 v 3' : 'FREE SKATE', back: mainMenu,
     items: [...items, { label: 'BACK', action: mainMenu }],
     html: `<div class="arenablurb">${ARENAS.map((a) => `<div><b>${a.name}</b> — ${a.blurb}</div>`).join('')}</div>`,
-    startAt: Math.max(0, ARENAS.findIndex((a) => a.id === arenaId)),
+    startAt: Math.max(0, ARENAS.findIndex((a) => arenaKey(a.id) === arenaId)),
   });
+}
+
+
+// ---------------------------------------------------------------------------
+// crew select: your crew and the rival, previewed as a live lineup on court
+// ---------------------------------------------------------------------------
+const rivalFor = (mine: Team) => { const r = teamById(settings.rival); return r.id === mine.id ? TEAMS[(TEAMS.indexOf(mine) + 1) % TEAMS.length] : r; };
+const lineupModels = new Map<string, CharacterModel[]>();
+const lineup = new THREE.Group();
+let lineupOn = false;
+const idlePose: AnimInput = {
+  state: 'skate', speed: 0, push: 0, boost: false, brake: false, lean: 0, velY: 0, grounded: true, shootCharge: -1, hasBall: false,
+  spinning: false, vert: false, grab: 'mute', grindStyle: 'frontside', grindSide: 1, dunkName: '', dunkU: 1, hangT: 0, lookYaw: 0, spin: 0, flip: 0,
+};
+function crewModels(t: Team) {
+  let m = lineupModels.get(t.id);
+  if (!m) { m = t.members.map((d) => new CharacterModel(d.look)); lineupModels.set(t.id, m); }
+  return m;
+}
+function showLineup(a: Team, b: Team | null) {
+  lineup.clear();
+  crewModels(a).forEach((m, i) => { m.root.position.set(-1.3 - i * 1.15, 0, i === 0 ? 0.4 : 0); m.root.rotation.set(0, 0.35, 0); lineup.add(m.root); });
+  if (b) crewModels(b).forEach((m, i) => { m.root.position.set(1.3 + i * 1.15, 0, i === 0 ? 0.4 : 0); m.root.rotation.set(0, -0.35, 0); lineup.add(m.root); });
+  if (!lineup.parent) scene.add(lineup);
+  lineupOn = true;
+}
+function clearLineup() { lineup.clear(); scene.remove(lineup); lineupOn = false; }
+
+function crewCard(t: Team, label: string) {
+  const roles: Record<string, string> = { flash: 'FLASH', bruiser: 'BRUISER', sniper: 'SNIPER' };
+  return `<div class="crew" style="--c:${t.colors.css}"><div class="cl">${label}</div><div class="cn">${t.name}</div>`
+    + `<div class="cm">“${t.motto}”</div><div class="cs">${t.style}</div><div class="cr">${t.members.map((m) => `<span><b>${m.name}</b> ${roles[m.role]}</span>`).join('')}</div>`
+    + `<div class="ch">HOME COURT: ${ARENAS.find((a) => a.id === t.home)?.name ?? ''}</div></div>`;
+}
+
+function crewMenu(mode: Mode) {
+  const court = settings.arena ?? 'skydeck';
+  if (!settings.rival || settings.rival === settings.team) settings.rival = homeTeam(court).id;
+  const info = () => {
+    const mine = teamById(settings.team);
+    return `<div class="crews">${crewCard(mine, 'YOUR CREW')}${mode === 'match' ? '<div class="vs">VS</div>' + crewCard(rivalFor(mine), 'RIVAL CREW') : ''}</div>`;
+  };
+  const refresh = () => {
+    const mine = teamById(settings.team);
+    showLineup(mine, mode === 'match' ? rivalFor(mine) : null);
+    const el = menu.root.querySelector('.crewinfo');
+    if (el) el.innerHTML = info();
+    saveSettings(settings);
+  };
+  const cycle = (k: 'team' | 'rival') => (d: number) => {
+    const mine = teamById(settings.team);
+    let i = TEAMS.findIndex((t) => t.id === (k === 'team' ? mine.id : rivalFor(mine).id));
+    do i = (i + d + TEAMS.length) % TEAMS.length; while (k === 'rival' && TEAMS[i].id === mine.id);
+    settings[k] = TEAMS[i].id;
+    if (k === 'team' && settings.rival === settings.team) settings.rival = TEAMS[(i + 1) % TEAMS.length].id;
+    refresh();
+  };
+  const items = [
+    { label: 'YOUR CREW', value: () => teamById(settings.team).short, change: cycle('team') },
+    ...(mode === 'match' ? [{ label: 'RIVAL CREW', value: () => rivalFor(teamById(settings.team)).short, change: cycle('rival') }] : []),
+    { label: mode === 'match' ? 'TIP OFF' : 'SKATE', action: () => startGame(mode) },
+    { label: 'BACK', action: () => { clearLineup(); arenaMenu(mode); } },
+  ];
+  menu.show({
+    title: 'PICK YOUR CREW', subtitle: ARENAS.find((a) => a.id === court)?.name, back: () => { clearLineup(); arenaMenu(mode); }, cls: 'crewsel',
+    items, html: `<div class="crewinfo">${info()}</div>`, startAt: mode === 'match' ? 2 : 1,
+  });
+  refresh();
 }
 
 function mainMenu() {
@@ -162,7 +235,7 @@ function mainMenu() {
       { label: 'HOW TO PLAY', action: () => howTo(mainMenu) },
       { label: 'SETTINGS', action: () => settingsMenu(mainMenu) },
     ],
-    footer: 'RHYTHM RAIDERS vs CHROME KOI • SHIBUYA SKYDECK',
+    footer: `${TEAMS.length} CREWS • ${ARENAS.length} COURTS • 3 v 3 ON WHEELS`,
   });
 }
 
@@ -188,6 +261,7 @@ Land jumps <i>straight</i>. Bail mid-spin and you drop the ball. Rails and kicke
 <b>Boost rings</b> give a burst of speed. <b>Rails are solid</b>: jump onto them, or brush one at speed to hop on automatically. The centre <b>rail ring</b> (open at both ends) and the funbox ledges chain grinds. Grab <b>power-ups</b>: TURBO (endless boost), MAGNET (steals and catches),
 FUNK (instant Funk), QUAKE (knocks back nearby rivals). Skate through the four <b>TAG</b> spots; hold three for <b>TERRITORY</b>, which boosts shooting and recharge.
 Watch out for the patrol <b>drones</b> behind the baselines. The trailing team recharges faster.<br/><br/>
+<b>Crews:</b> after choosing a court, pick your crew and the rival with ◀ ▶. Six crews, one from each court. Each has its own colours and stat leanings, but every crew is equally strong overall. Every court has its own track.<br/><br/>
 <b>Courts:</b> <b>Canal Underpass</b> has water <b>currents</b> that sweep you along the banks, high <b>pipe rails</b> across the court, and a centre <b>geyser</b> that erupts every few seconds (it throws the ball too).
 Dodge the trash barges. <b>Matsuri Shrine</b> has <b>taiko drums</b> that launch you much higher if you hit them <b>on the beat</b>; the giant <b>torii beams</b> are grind rails,
 and the stone stairs have handrails. Mind the parade float. <b>Harbor Shotengai</b>: every shopfront is wall-rideable and the awnings are rails, but get off the
@@ -252,6 +326,7 @@ function resume() {
 function quitToMenu() {
   game?.dispose();
   game = null;
+  clearLineup();
   input.exitPointerLock();
   music?.start(RADIO_888);
   mainMenu();
@@ -262,7 +337,7 @@ function results(score: [number, number]) {
   input.exitPointerLock();
   const won = score[0] > score[1];
   menu.show({
-    title: won ? 'VICTORY' : 'DEFEAT', subtitle: `RAIDERS ${score[0]} — ${score[1]} KOI`, cls: won ? 'win' : 'lose',
+    title: won ? 'VICTORY' : 'DEFEAT', subtitle: `${COLORS.teamA.short} ${score[0]} — ${score[1]} ${COLORS.teamB.short}`, cls: won ? 'win' : 'lose',
     items: [
       { label: 'REMATCH', action: () => startGame('match') },
       { label: 'MAIN MENU', action: quitToMenu },
@@ -273,11 +348,17 @@ function results(score: [number, number]) {
 
 function startGame(mode: Mode) {
   menu.hide();
+  clearLineup();
   game?.dispose();
   MATCH.length = LENGTHS[settings.length];
+  const mine = teamById(settings.team);
+  const rival = rivalFor(mine);
+  applyTeams(mine, rival);
+  setArena(settings.arena ?? 'skydeck'); // rebuilds the court if the crew colours changed
+  hud.setTeams();
   game = new Game({
     scene, arena, input, hud, overlay, audio, music, mode,
-    teamA: RAIDERS, teamB: KOI, difficulty: settings.difficulty / 2,
+    teamA: mine.members, teamB: rival.members, difficulty: settings.difficulty / 2,
     onEnd: (s) => results(s),
   });
   applyQuality();
@@ -366,9 +447,16 @@ function frame(now: number) {
     // attract mode: slow orbit of the arena
     menuT += dt;
     arena.update(dt, menuT);
-    const a = menuT * 0.07;
-    menuCam.position.set(Math.cos(a) * arena.orbit.rx, arena.orbit.h + Math.sin(menuT * 0.2) * 2, Math.sin(a) * arena.orbit.rz);
-    menuCam.lookAt(0, 2, 0);
+    if (lineupOn) {
+      // crew select: a slow push-in on the two lineups at centre court
+      menuCam.position.set(Math.sin(menuT * 0.15) * 0.8, 1.2, 6.6);
+      menuCam.lookAt(0, 0.15, 0);
+      for (const m of lineup.children) for (const c of lineupModels.values()) for (const cm of c) if (cm.root === m) cm.update(dt, idlePose);
+    } else {
+      const a = menuT * 0.07;
+      menuCam.position.set(Math.cos(a) * arena.orbit.rx, arena.orbit.h + Math.sin(menuT * 0.2) * 2, Math.sin(a) * arena.orbit.rz);
+      menuCam.lookAt(0, 2, 0);
+    }
     overlay.speed = 0;
     overlay.update(dt);
     post.render(scene, menuCam, now / 1000);
@@ -389,4 +477,4 @@ requestAnimationFrame(frame);
 void init();
 
 // debug handle for testing in the console
-(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena };
+(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena, crewMenu };

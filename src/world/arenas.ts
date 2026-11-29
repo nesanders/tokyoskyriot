@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+import { COLORS } from '../config';
 import type { Arena } from './kit';
 import { buildRooftopArena } from './arena';
 import { buildCanalArena } from './canal';
@@ -17,9 +19,19 @@ export const ARENAS: ArenaInfo[] = [
   { id: 'daybreak', name: 'DAYBREAK HEIGHTS', blurb: 'Hillside town at sunrise • grassy bank and stair handrails • rideable retaining wall • sloping streets up to the terrace guardrail • delivery van', build: buildDaybreakArena },
 ];
 
+// Arenas bake the current crews' colours and names into hoops, tag spots and signs, so the
+// cache is keyed by crew pairing; switching crews drops the arenas built for the old pairing.
 const cache = new Map<string, Arena>();
+let cachePair = '';
 export function getArena(id: string): Arena {
+  const pair = `${COLORS.teamA.short}|${COLORS.teamB.short}`;
+  if (pair !== cachePair) {
+    for (const a of cache.values()) a.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    cache.clear();
+    cachePair = pair;
+  }
   let a = cache.get(id);
   if (!a) { a = (ARENAS.find((x) => x.id === id) ?? ARENAS[0]).build(); cache.set(id, a); }
   return a;
 }
+export const arenaKey = (id: string) => `${id}|${COLORS.teamA.short}|${COLORS.teamB.short}`;

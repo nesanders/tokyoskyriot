@@ -26,14 +26,23 @@ export class HUD {
   private lastA = -1; private lastB = -1;
   private board: HTMLElement;
   private tagsA: HTMLElement; private tagsB: HTMLElement;
+  private nameA!: HTMLElement; private nameB!: HTMLElement;
   private powerEl: HTMLElement; private powerFill: HTMLElement; private powerName: HTMLElement;
+
+  /** Re-label and re-colour the scoreboard for the crews in this match. */
+  setTeams() {
+    this.nameA.textContent = COLORS.teamA.short;
+    this.nameB.textContent = COLORS.teamB.short;
+    this.root.style.setProperty('--teamA', COLORS.teamA.css);
+    this.root.style.setProperty('--teamB', COLORS.teamB.css);
+  }
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'hud hidden', parent);
     const board = el('div', 'scoreboard', this.root);
     this.board = board;
     const ta = el('div', 'team team-a', board);
-    el('div', 'tname', ta, COLORS.teamA.short);
+    this.nameA = el('div', 'tname', ta, COLORS.teamA.short);
     this.scoreA = el('div', 'tscore', ta, '0');
     this.possA = el('div', 'poss', ta, '●');
     this.tagsA = el('div', 'tags tags-a', board);
@@ -43,7 +52,7 @@ export class HUD {
     const tb = el('div', 'team team-b', board);
     this.possB = el('div', 'poss', tb, '●');
     this.scoreB = el('div', 'tscore', tb, '0');
-    el('div', 'tname', tb, COLORS.teamB.short);
+    this.nameB = el('div', 'tname', tb, COLORS.teamB.short);
     this.tagsB = el('div', 'tags tags-b', board);
 
     const meters = el('div', 'meters', this.root);

@@ -80,8 +80,8 @@ export class Jumbotron {
       x.strokeText(this.msg, W / 2, H / 2); x.fillStyle = '#ffd400'; x.fillText(this.msg, W / 2, H / 2);
     } else {
       x.font = `30px ${FONT_BLOCK}`;
-      x.fillStyle = COLORS.teamA.css; x.fillText('RAIDERS', W * 0.25, 46);
-      x.fillStyle = COLORS.teamB.css; x.fillText('KOI', W * 0.75, 46);
+      x.fillStyle = COLORS.teamA.css; x.fillText(COLORS.teamA.short, W * 0.25, 46);
+      x.fillStyle = COLORS.teamB.css; x.fillText(COLORS.teamB.short, W * 0.75, 46);
       x.font = `120px ${FONT_BLOCK}`;
       x.lineWidth = 12; x.strokeStyle = '#14082b';
       for (const [i, v] of [[0, this.score[0]], [1, this.score[1]]] as const) {

@@ -9,9 +9,11 @@ import { Animator, AnimInput } from './anim';
 
 export interface Look {
   skin: number; hair: number; jacket: number; jacketAlt: number; pants: number; skate: number; wheel: number;
-  hairStyle: 'spikes' | 'afro' | 'cap' | 'buns' | 'mohawk';
+  hairStyle: 'spikes' | 'afro' | 'cap' | 'buns' | 'mohawk' | 'topknot' | 'ponytail' | 'bob' | 'beanie' | 'twintails' | 'buzz';
   headphones: boolean; goggles: boolean; number: number;
   eyes?: number; brow?: number; mouth?: 'grin' | 'smirk' | 'flat'; shirt?: number;
+  /** optional extras */
+  headband?: number; scarf?: number; foxMask?: boolean; aviator?: boolean;
 }
 
 const rbox = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2, h / 2, d / 2));
@@ -107,6 +109,10 @@ export class CharacterModel {
     P(this.torso, rbox(0.4, 0.07, 0.3, 0.03), L.jacketAlt, 0, 0.36, 0, 0);
     for (const sx of [-1, 1]) P(this.torso, new THREE.SphereGeometry(0.105, 6, 4), L.jacket, sx * 0.25, 0.5, 0);
     P(this.torso, new THREE.TorusGeometry(0.13, 0.058, 4, 10), L.jacketAlt, 0, 0.58, -0.03, Math.PI / 2 + 0.25);
+    if (L.scarf !== undefined) {
+      P(this.torso, new THREE.TorusGeometry(0.135, 0.062, 5, 12), L.scarf, 0, 0.6, -0.01, Math.PI / 2 + 0.2);
+      P(this.torso, rbox(0.1, 0.32, 0.04, 0.02), L.scarf, 0.08, 0.42, -0.17, 0.25, 0, 0.12);
+    }
     const num = numberPlate(L.number, L.jacketAlt);
     num.position.set(0, 0.32, -0.165);
     num.rotation.y = Math.PI;
@@ -136,6 +142,28 @@ export class CharacterModel {
       P(this.head, new THREE.TorusGeometry(0.19, 0.022, 4, 10, Math.PI), DARK, 0, 0.25, 0);
     }
     this.addHair(L);
+    if (L.headband !== undefined) {
+      P(this.head, new THREE.TorusGeometry(0.163, 0.024, 4, 14), L.headband, 0, 0.34, 0, Math.PI / 2 - 0.08);
+      P(this.head, rbox(0.04, 0.16, 0.02, 0.01), L.headband, 0.03, 0.27, -0.18, 0.3, 0, 0.35);
+      P(this.head, rbox(0.04, 0.14, 0.02, 0.01), L.headband, -0.03, 0.27, -0.18, 0.3, 0, -0.35);
+    }
+    if (L.aviator) {
+      P(this.head, new THREE.TorusGeometry(0.168, 0.02, 4, 12), 0x6a4a2a, 0, 0.38, 0, Math.PI / 2 - 0.25);
+      for (const sx of [-1, 1]) {
+        P(this.head, new THREE.CylinderGeometry(0.06, 0.06, 0.05, 10), 0xc8a060, sx * 0.07, 0.4, 0.13, Math.PI / 2 - 0.9);
+        P(this.head, new THREE.CylinderGeometry(0.047, 0.047, 0.052, 10), 0xffc070, sx * 0.07, 0.4, 0.135, Math.PI / 2 - 0.9, 0, 0, true);
+      }
+    }
+    if (L.foxMask) {
+      // festival fox mask pushed to the side of the head
+      const fx = 0.155, fy = 0.31, fz = 0.06;
+      P(this.head, rbox(0.05, 0.17, 0.15, 0.03), 0xfffbf2, fx, fy, fz, 0, 0, -0.25);
+      P(this.head, new THREE.ConeGeometry(0.035, 0.09, 4), 0xfffbf2, fx + 0.01, fy + 0.11, fz - 0.04, 0, 0, -0.35);
+      P(this.head, new THREE.ConeGeometry(0.035, 0.09, 4), 0xfffbf2, fx + 0.01, fy + 0.11, fz + 0.06, 0, 0, -0.35);
+      P(this.head, rbox(0.012, 0.03, 0.09, 0.005), 0xe02a2a, fx + 0.03, fy + 0.04, fz + 0.01, 0, 0, -0.25);
+      P(this.head, rbox(0.012, 0.06, 0.02, 0.005), 0xe02a2a, fx + 0.03, fy - 0.03, fz - 0.03, 0, 0, -0.25);
+      P(this.head, rbox(0.012, 0.06, 0.02, 0.005), 0xe02a2a, fx + 0.03, fy - 0.03, fz + 0.05, 0, 0, -0.25);
+    }
 
     // --- arms
     for (const [arm, fore, hand, s] of [[this.armL, this.foreL, this.handL, 1], [this.armR, this.foreR, this.handR, -1]] as const) {
@@ -268,6 +296,41 @@ export class CharacterModel {
         break;
       case 'mohawk':
         for (let i = 0; i < 6; i++) P(new THREE.ConeGeometry(0.06, 0.32 - Math.abs(i - 2) * 0.035, 4), 0, 0.46 - i * 0.02, 0.12 - i * 0.065, -0.4 - i * 0.22);
+        break;
+      case 'topknot':
+        cap();
+        P(new THREE.SphereGeometry(0.085, 7, 5), 0, 0.49, -0.07);
+        this.p(this.head, new THREE.CylinderGeometry(0.05, 0.06, 0.04, 8), L.jacketAlt, 0, 0.44, -0.06);
+        P(rbox(0.27, 0.05, 0.05, 0.02), 0, 0.38, 0.13, 0.2);
+        break;
+      case 'ponytail':
+        cap();
+        P(rbox(0.28, 0.07, 0.06, 0.03), 0, 0.37, 0.13, 0.25);
+        this.p(this.head, new THREE.TorusGeometry(0.04, 0.015, 4, 8), L.jacketAlt, 0, 0.36, -0.18);
+        P(capsule(0.06, 0.26), 0, 0.2, -0.24, 0.45);
+        break;
+      case 'bob':
+        P(new THREE.SphereGeometry(0.192, 9, 6, 0, Math.PI * 2, 0, Math.PI * 0.66), 0, 0.29, -0.015);
+        P(rbox(0.29, 0.08, 0.07, 0.03), 0, 0.36, 0.135, 0.15);
+        break;
+      case 'beanie': {
+        cap();
+        const b = L.jacketAlt;
+        this.p(this.head, new THREE.SphereGeometry(0.178, 9, 5, 0, Math.PI * 2, 0, Math.PI * 0.52), b, 0, 0.33, -0.01);
+        this.p(this.head, new THREE.CylinderGeometry(0.18, 0.18, 0.07, 10), b, 0, 0.35, -0.01);
+        this.p(this.head, new THREE.SphereGeometry(0.06, 6, 4), L.jacket, 0, 0.53, -0.02);
+        break;
+      }
+      case 'twintails':
+        cap();
+        P(rbox(0.28, 0.08, 0.06, 0.03), 0, 0.37, 0.13, 0.2);
+        for (const sx of [-1, 1]) {
+          P(new THREE.SphereGeometry(0.05, 6, 4), sx * 0.17, 0.4, -0.06);
+          P(capsule(0.055, 0.24), sx * 0.24, 0.24, -0.08, 0, 0, sx * 0.35);
+        }
+        break;
+      case 'buzz':
+        P(new THREE.SphereGeometry(0.163, 8, 4, 0, Math.PI * 2, 0, Math.PI * 0.5), 0, 0.3, -0.01);
         break;
     }
   }

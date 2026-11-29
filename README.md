@@ -43,11 +43,27 @@ because bailing drops the ball. Rails and kickers feed straight into air dunks.
 | **Canal Underpass** | Rainy night storm drain under a highway | Huge carving banks, high pipe gap rails, current lanes that sweep you along, timed centre geyser, overpass pillars, trash barges | Neon Express |
 | **Matsuri Shrine** | Festival night with lanterns and fireworks | Stone stair terraces with stair rails, giant torii whose beams are rails, taiko drums (bigger launch **on the beat**), kagura stages, parade float | Matsuri Breaks |
 | **Harbor Shotengai** | Old harbor-town shopping street at golden evening | Wall-ride every shopfront, grind the shop awnings and curb rails, seawall bowls, planters and plank ramps, delivery truck barrelling down the cross street (watch the crossing lights) | Radio 88.8 |
-| **Cloudreach Isle** | Floating island of pagodas and cherry blossoms above a sea of clouds; waterfalls pour off it and off floating rocks, airships drift by | Petal-strewn grassy banks, updraft vents onto rock mesas, rope rails down to the hoops, vermilion bridge rail across the court between torii, **wind gusts** that push fliers and the ball, sky-skiff | Matsuri Breaks |
-| **Daybreak Heights** | Hillside town at sunrise: tiled roofs stacked up the slopes, power lines, a TV tower on the ridge, the valley in morning mist | Grassy hill bank with a stone staircase and three handrails, rideable retaining wall, two sloping streets up to a terrace road with a long guardrail grind, planter ledges, delivery van on the terrace, camera drone | Skydeck Bounce |
+| **Cloudreach Isle** | Floating island of pagodas and cherry blossoms above a sea of clouds; waterfalls pour off it and off floating rocks, airships drift by | Petal-strewn grassy banks, updraft vents onto rock mesas, rope rails down to the hoops, vermilion bridge rail across the court between torii, **wind gusts** that push fliers and the ball, sky-skiff | Skyward Sails |
+| **Daybreak Heights** | Hillside town at sunrise: tiled roofs stacked up the slopes, power lines, a TV tower on the ridge, the valley in morning mist | Grassy hill bank with a stone staircase and three handrails, rideable retaining wall, two sloping streets up to a terrace road with a long guardrail grind, planter ledges, delivery van on the terrace, camera drone | Morning Slope |
 
 Pick a court from Quick Match or Free Skate. Shared builders live in `src/world/kit.ts`; each court has its own file
 (`arena.ts`, `canal.ts`, `shrine.ts`, `street.ts`, `isle.ts`, `daybreak.ts`, with shared scenery in `props.ts`) and is registered in `src/world/arenas.ts`.
+
+## Crews
+
+Quick Match: pick a court, then your crew and the rival crew. The crew-select screen shows both lineups on court.
+Each crew has its own colours, look and stat leanings. Every crew's stats add up to the same total.
+
+| Crew | Home court | Players (flash · bruiser · sniper) | Leaning |
+|---|---|---|---|
+| **Rhythm Raiders** | Shibuya Skydeck | Kaze · Boombox · Mikan | Balanced rooftop b-boys |
+| **Chrome Koi** | Canal Underpass | Volt · Tora · Suzu | Fastest on the flat |
+| **Lantern Foxes** | Matsuri Shrine | Kon · Daiko · Hotaru | Festival tricksters, fox masks; big air |
+| **Shutterbugs** | Harbor Shotengai | Ramune · Gen · Momo | Tough defence, sure hands |
+| **Cloud Kites** | Cloudreach Isle | Hayate · Kumo · Sora | Aviator high-flyers, long-range shooting |
+| **Morning Glory** | Daybreak Heights | Hinata · Genki · Yuzu | Hill-town grinders with a heavy bruiser |
+
+The crews live in `src/game/teams.ts`.
 
 ## The deck (arena interaction)
 
@@ -70,16 +86,27 @@ src/
   core/               input (kb/mouse/gamepad/touch), math helpers
   render/             toon materials + ink outlines, canvas textures, sky/skyline, particles/overlay
   world/              height-field collision (quarter pipes, kickers, boxes, rails), hoops, arena builder
-  game/               skater physics/state, ball physics, AI, chase camera, match logic, roster
+  game/               skater physics/state, ball physics, AI, chase camera, match logic, crews (teams.ts)
   audio/              sample synthesis, sampler/mixer engine, step sequencer, composed tracks
   ui/                 HUD, menus, touch controls
 ```
 
-The music is sequenced from hand-written patterns in `src/audio/tracks.ts`. Recorded CC0 vocal
-shouts ("yeah!", "let's go", "oh my god", "fresh"), soul vocal phrases, scat chops, record
-scratches and a funk breakbeat (sliced into 16ths and re-sequenced, old-sampler style) sit on top
-of synthesized slap bass, FM e-piano, brass stabs and drum machine. The game fires quantised
-vocal and scratch stingers on scores, dunks and Funk shots.
+The music is sequenced from hand-written patterns in `src/audio/tracks.ts`. There is one track per court,
+about three minutes each, and the menu plays Radio 88.8:
+
+| Track | Court | Feel | Vocals (its own, used by no other track) |
+|---|---|---|---|
+| Skydeck Bounce | Shibuya Skydeck | 134 BPM breakbeat funk, F minor | "hey!", "let's go", scat chops, "ooh-aha" |
+| Neon Express | Canal Underpass | 122 BPM four-on-the-floor electro funk | "alright", "whoo", "yo!", sung "ah"s |
+| Radio 88.8 | Harbor Shotengai | 92 BPM boom bap, D dorian | "fresh", "oh my god", soul shots, "a one, a two" |
+| Matsuri Breaks | Matsuri Shrine | 128 BPM taiko breaks, koto, shakuhachi | "yooo!", "hai!", "yatta!", "sugoi!", Japanese count-up |
+| Skyward Sails | Cloudreach Isle | 116 BPM airy breaks in D lydian, flute, choir | angelic "ooh", choir, a sung note chopped into the hook, "hop!" |
+| Morning Slope | Daybreak Heights | 104 BPM sunrise boogie / city-pop funk | "good morning", "wakey wakey", "come on, let's do this", soulful "ah" hook |
+
+Every track uses only its own vocal recordings, and the game's shouts (tip-off, buckets, dunks,
+Funk shots, win/lose) come from the current track. `node tools/check_vocals.mjs` checks that no vocal
+sample or source recording is shared between tracks. Record scratches and breakbeats (sliced and
+re-sequenced, old-sampler style) sit on top of synthesized slap bass, FM e-piano, brass, flute and drums.
 
 To rebuild the sample pack (needs ffmpeg + numpy): `python3 tools/build_samples.py`.
 
