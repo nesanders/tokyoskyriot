@@ -34,6 +34,7 @@ export class AIBrain {
   private pressShoot = false;
   private pressPass: Skater | null = null;
   private pressSteal = false;
+  private blockJitter = 0;
   private pressJump = false;
   private trickT = 0;
   hesitation = 0;
@@ -369,8 +370,13 @@ export class AIBrain {
       // body check: bruisers love it
       if (s.def.role === 'bruiser' && dm < 3.5 && s.boost > 0.3 && Math.random() < 0.15) { this.target.copy(mark.pos); this.boost = true; this.arrive = 0.2; }
       // contest shots
-      if (mark.shooting && dm < 2.8 && s.grounded && Math.random() < 0.6 * this.skill) {
-        this.pressJump = true;
+      // contest shots: get a hand up. Block leaps are timed off the shooter's gather.
+      if (mark.shooting && dm < 2.6 && s.grounded && s.blockCd <= 0) {
+        const react = 0.1 + (1 - this.skill) * 0.22 + this.blockJitter;
+        if (mark.shootT > react) {
+          if (Math.random() < 0.45 + 0.4 * this.skill * s.def.stats.defense) this.pressShoot = true;
+          this.blockJitter = rand(-0.05, 0.12);
+        }
         this.target.copy(mark.pos);
       }
     }
@@ -381,7 +387,7 @@ export class AIBrain {
     const dc = hDist(s.pos, carrier.pos);
     if (carrier.state === 'dunk' && dc < 3.2) {
       this.target.copy(carrier.pos).setY(0);
-      if (s.grounded) this.pressJump = true;
+      if (s.grounded && s.blockCd <= 0) this.pressShoot = true;
     }
     // rim protector: the defender furthest from the ball parks under the rim when the ball is coming
     const team = g.skaters.filter((o) => o.team === s.team && !o.isHuman && o.state !== 'stun');
@@ -390,7 +396,7 @@ export class AIBrain {
       this.target.copy(hoop.rim).setY(0);
       this.target.x += hoop.toCourt * 1.6;
       this.arrive = 0.6;
-      if (carrier.state === 'dunk' || (carrier.airborne && hDist(carrier.pos, hoop.rim) < 5)) this.pressJump = s.grounded;
+      if ((carrier.state === 'dunk' || (carrier.airborne && hDist(carrier.pos, hoop.rim) < 5)) && s.grounded && s.blockCd <= 0) this.pressShoot = true;
     }
     // help defence: the closest non-marking defender steps in front of a driving carrier
     if (!markHas && carrierNearRim && dc < 4 && Math.random() < 0.5) {

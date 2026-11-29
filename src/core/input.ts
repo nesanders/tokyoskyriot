@@ -13,14 +13,16 @@ export interface Frame {
 const ACTIONS: Action[] = ['jump', 'shoot', 'pass', 'steal', 'boost', 'trick', 'pause', 'confirm', 'back', 'camReset'];
 const blank = (): Record<Action, boolean> => Object.fromEntries(ACTIONS.map((a) => [a, false])) as Record<Action, boolean>;
 
+// One QWERTY layout, split by hand. Left hand: WASD skate, Space jump, Shift boost, Q trick,
+// E steal, R recentre (mouse looks, left click shoots/blocks, right click passes). Right hand, for
+// keyboard-only play: J shoot/block, K pass, L steal, ; boost, U trick, I jump, O recentre.
 export const KEYMAP: Record<string, Action[]> = {
   Space: ['jump', 'confirm'],
-  KeyJ: ['shoot'], KeyK: ['pass'], KeyL: ['steal'], KeyE: ['steal'],
-  ShiftLeft: ['boost'], ShiftRight: ['boost'],
-  KeyQ: ['trick'], KeyI: ['trick'],
+  ShiftLeft: ['boost'], KeyQ: ['trick'], KeyE: ['steal'], KeyR: ['camReset'],
+  KeyJ: ['shoot'], KeyK: ['pass'], KeyL: ['steal'], Semicolon: ['boost'],
+  KeyU: ['trick'], KeyI: ['jump'], KeyO: ['camReset'],
   Escape: ['pause', 'back'], KeyP: ['pause'],
   Enter: ['confirm'], Backspace: ['back'],
-  KeyC: ['camReset'],
 };
 
 export type Device = 'keyboard' | 'gamepad' | 'touch';

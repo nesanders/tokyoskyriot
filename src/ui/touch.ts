@@ -2,6 +2,14 @@ import type { Input, Action } from '../core/input';
 
 /** On-screen controls: floating stick on the left, action buttons on the right, drag-to-look. */
 export class TouchControls {
+  private shootBtn: HTMLElement | null = null;
+  private shootMode = '';
+  /** SHOOT doubles as BLOCK when you don't have the ball. */
+  setShootLabel(hasBall: boolean) {
+    const m = hasBall ? 'SHOOT' : 'BLOCK';
+    if (m !== this.shootMode && this.shootBtn) { this.shootMode = m; this.shootBtn.textContent = m; }
+  }
+
   root: HTMLElement;
   private stick: HTMLElement;
   private knob: HTMLElement;
@@ -32,6 +40,7 @@ export class TouchControls {
       const b = document.createElement('div');
       b.className = `tbtn ${cls}`;
       b.textContent = label;
+      if (a === 'shoot') this.shootBtn = b;
       const on = (e: TouchEvent) => { e.preventDefault(); e.stopPropagation(); this.input.setTouchButton(a, true); b.classList.add('on'); };
       const off = (e: TouchEvent) => { e.preventDefault(); this.input.setTouchButton(a, false); b.classList.remove('on'); };
       b.addEventListener('touchstart', on, { passive: false });

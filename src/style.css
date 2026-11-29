@@ -199,3 +199,49 @@ table.ctrl td:first-child { color: var(--cya); }
   .menu.crewsel .mlist { grid-column: 1; margin-top: 8px; }
   .crews { flex-direction: column; } .crews .vs { display: none; }
 }
+
+/* keyboard diagram (How To Play) */
+.kbd { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 6px; font-family: var(--mono); }
+.kbd .kr { display: flex; gap: 4px; padding-left: calc(var(--o) * 46px); }
+.kbd .k { width: 42px; height: 38px; border: 1px solid rgba(255,255,255,.18); border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(255,255,255,.04); color: rgba(255,255,255,.35); }
+.kbd .k b { font-size: 13px; line-height: 1; }
+.kbd .k i { font-style: normal; font-size: 7.5px; letter-spacing: .02em; margin-top: 3px; }
+.kbd .k.kl { background: rgba(30,227,255,.16); border-color: var(--cya); color: #fff; }
+.kbd .k.kr2 { background: rgba(255,46,136,.18); border-color: #ff2e88; color: #fff; }
+.kbd .k.kx { color: rgba(255,255,255,.7); }
+.kbd .k.ks { width: 230px; }
+.kleg { font-family: var(--mono); font-size: 11px; color: rgba(255,255,255,.75); margin-bottom: 8px; }
+.kleg .kl { color: var(--cya); } .kleg .kr2 { color: #ff2e88; }
+@media (max-width: 640px) { .kbd .k { width: 26px; height: 28px; } .kbd .k i { display: none; } .kbd .kr { padding-left: calc(var(--o) * 28px); } .kbd .k.ks { width: 140px; } }
+
+/* crew perk + stat bars */
+.crew .cp { margin-top: 3px; font-size: 11.5px; opacity: .92; }
+.crew .cp b { font-family: var(--block); font-weight: normal; color: var(--c); letter-spacing: .5px; margin-right: 4px; }
+.crew .cb { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 4px; }
+.crew .cb span { display: flex; flex-direction: column; gap: 2px; }
+.crew .cb i { font-style: normal; font-family: var(--mono); font-size: 8.5px; letter-spacing: 1px; opacity: .7; }
+.crew .cb em { display: block; height: 5px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; }
+.crew .cb u { display: block; height: 100%; background: var(--c); text-decoration: none; }
+
+/* Japan road-trip map (crew select) */
+.jmap { position: fixed; top: 2vh; right: 1.6vw; width: min(300px, 27vw); background: radial-gradient(circle at 60% 40%, rgba(40,30,110,.94), rgba(16,8,40,.94)); border: 2px solid rgba(255,255,255,.14); border-radius: 10px; padding: 6px 8px 8px; pointer-events: none; }
+.jmap svg { width: 100%; display: block; }
+.jmap .grid line { stroke: rgba(255,255,255,.06); stroke-width: 1; }
+.jmap .land path { fill: #3b2a8a; stroke: #8a7aff; stroke-width: 1.4; stroke-linejoin: round; }
+.jmap .pin circle { fill: rgba(255,255,255,.35); stroke: var(--ink, #14082b); stroke-width: 1.5; }
+.jmap .pin text { font: 11px var(--block, sans-serif); fill: rgba(255,255,255,.45); paint-order: stroke; stroke: #14082b; stroke-width: 3px; }
+.jmap .pin.on circle { fill: var(--c); }
+.jmap .pin.on text { fill: var(--c); font-size: 13px; }
+.jmap .pin .cloud { fill: rgba(255,255,255,.55); stroke: none; }
+.jmap .route { fill: none; stroke: var(--c); stroke-width: 2.5; stroke-dasharray: 6 5; animation: jdash 1.2s linear infinite; opacity: .9; }
+@keyframes jdash { to { stroke-dashoffset: -22; } }
+.jmap .mover circle { fill: var(--c); stroke: #14082b; stroke-width: 2; }
+.jmap .mover .core { fill: #fff; stroke: none; }
+.jmap .venue circle { fill: rgba(255,212,0,.18); stroke: #ffd400; stroke-width: 2; }
+.jmap .venue .ring { fill: none; animation: jping 1.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes jping { from { transform: scale(1); opacity: 1; } to { transform: scale(2.4); opacity: 0; } }
+.jmap .jtitle { font: 12px var(--mono, monospace); fill: rgba(255,255,255,.45); letter-spacing: 2px; }
+.jleg { font-family: var(--mono); font-size: 10.5px; line-height: 1.5; margin-top: 2px; }
+.jleg .tvenue { color: #ffd400; letter-spacing: 1px; }
+.jleg .trow b { color: var(--c); font-family: var(--block); font-weight: normal; margin-right: 4px; }
+@media (max-width: 760px), (max-height: 520px) { .jmap { width: min(190px, 34vw); top: 1vh; } .jleg { font-size: 9px; } }

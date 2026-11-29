@@ -14,7 +14,13 @@ export interface Look {
   eyes?: number; brow?: number; mouth?: 'grin' | 'smirk' | 'flat'; shirt?: number;
   /** optional extras */
   headband?: number; scarf?: number; foxMask?: boolean; aviator?: boolean;
+  /** crew uniform cut: changes the silhouette, not just the colours */
+  outfit?: Outfit;
+  /** overall size (1 = standard) and torso bulk */
+  build?: number; bulk?: number;
 }
+
+export type Outfit = 'bboy' | 'drysuit' | 'happi' | 'shopkeep' | 'flight' | 'track';
 
 const rbox = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2, h / 2, d / 2));
 const capsule = (r: number, len: number) => new THREE.CapsuleGeometry(r, len, 2, 6);
@@ -203,7 +209,10 @@ export class CharacterModel {
       wheel.rotateZ(Math.PI / 2);
       for (let i = 0; i < 4; i++) P(foot, wheel, L.wheel, 0, -0.2, -0.105 + i * 0.1, 0, 0, 0, true);
     }
+    if (L.outfit) this.addOutfit(L);
     this.optimize();
+    this.root.scale.setScalar(L.build ?? 1);
+    this.torso.scale.x = L.bulk ?? 1;
     this.root.traverse((o) => { o.frustumCulled = false; });
     this.animator = new Animator({
       body: this.body, torso: this.torso, head: this.head, armL: this.armL, armR: this.armR, foreL: this.foreL, foreR: this.foreR,
@@ -251,6 +260,69 @@ export class CharacterModel {
         if (merged) j.add(new THREE.Mesh(merged, glow[0].material));
       }
       for (const m of parts) j.remove(m);
+    }
+  }
+
+  /** Crew uniforms. Each one adds a distinct silhouette piece or two. */
+  private addOutfit(L: Look) {
+    const P = this.p.bind(this);
+    const T = this.torso, B = this.body;
+    const A = L.jacketAlt, J = L.jacket;
+    switch (L.outfit) {
+      case 'bboy': // oversized hoodie with the hood down, gold rope chain, boombox on the back
+        P(T, new THREE.SphereGeometry(0.17, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.6), A, 0, 0.5, -0.17, -1.1);
+        P(T, new THREE.TorusGeometry(0.12, 0.016, 4, 14), 0xffc84a, 0, 0.47, 0.06, Math.PI / 2 - 0.6);
+        P(T, rbox(0.07, 0.07, 0.02, 0.01), 0xffc84a, 0, 0.36, 0.15, -0.2);
+        P(T, rbox(0.36, 0.2, 0.12, 0.03), DARK, 0, 0.3, -0.24);
+        for (const sx of [-1, 1]) {
+          P(T, new THREE.CylinderGeometry(0.06, 0.06, 0.02, 10), J, sx * 0.1, 0.3, -0.31, Math.PI / 2, 0, 0, true);
+          P(T, rbox(0.17, 0.27, 0.3, 0.08), J, sx * 0.1, 0.24, 0.0);
+        }
+        P(T, rbox(0.2, 0.02, 0.02, 0.01), 0xd8f6ff, 0, 0.42, -0.24);
+        break;
+      case 'drysuit': // sleek storm-drain suit: dorsal fin, side fins, a glowing visor
+        P(T, new THREE.ConeGeometry(0.16, 0.5, 4).scale(0.22, 1, 1), A, 0, 0.42, -0.24, -0.55);
+        P(B, new THREE.ConeGeometry(0.1, 0.3, 4).scale(0.22, 1, 1), A, 0, -0.02, -0.18, -2.3);
+        for (const fore of [this.foreL, this.foreR]) P(fore, new THREE.ConeGeometry(0.06, 0.2, 3).scale(0.25, 1, 1), A, 0, -0.08, -0.07, -0.6);
+        P(this.head, rbox(0.3, 0.05, 0.05, 0.02), 0x1ee3ff, 0, 0.27, 0.15, 0, 0, 0, true);
+        P(this.head, rbox(0.33, 0.07, 0.3, 0.03), DARK, 0, 0.27, 0.0);
+        for (const leg of [this.shinL, this.shinR]) P(leg, rbox(0.05, 0.22, 0.04, 0.015), A, 0, -0.12, 0.11);
+        break;
+      case 'happi': // festival happi coat with long flaps, obi sash and a fox tail
+        P(T, rbox(0.42, 0.1, 0.27, 0.03), DARK, 0, 0.1, 0);
+        for (const sx of [-1, 1]) P(T, rbox(0.2, 0.36, 0.06, 0.02), J, sx * 0.1, -0.15, 0.12, 0.08);
+        P(T, rbox(0.4, 0.34, 0.06, 0.02), J, 0, -0.12, -0.14, -0.1);
+        for (const arm of [this.armL, this.armR]) P(arm, new THREE.CylinderGeometry(0.09, 0.15, 0.22, 7), J, 0, -0.26, 0);
+        // bushy tail sweeping up and back from the hips, white tip
+        P(B, new THREE.SphereGeometry(0.1, 8, 6).scale(1, 2.6, 1), 0xff9a2e, 0, 0.18, -0.3, -0.5);
+        P(B, new THREE.SphereGeometry(0.075, 8, 6).scale(1, 1.6, 1), 0xfffbf2, 0, 0.5, -0.45, -0.5);
+        break;
+      case 'shopkeep': // shopkeeper's apron, rolled sleeves, a delivery crate on the back
+        P(T, rbox(0.3, 0.44, 0.03, 0.02), A, 0, 0.18, 0.14, -0.05);
+        P(B, rbox(0.32, 0.36, 0.03, 0.02), A, 0, -0.18, 0.14, 0.05);
+        P(T, rbox(0.06, 0.06, 0.02, 0.01), J, 0, 0.3, 0.16);
+        for (const fore of [this.foreL, this.foreR]) P(fore, new THREE.TorusGeometry(0.06, 0.03, 4, 10), J, 0, -0.06, 0, Math.PI / 2);
+        P(T, new THREE.BoxGeometry(0.32, 0.28, 0.2), 0xc8843a, 0, 0.3, -0.27);
+        P(T, new THREE.BoxGeometry(0.34, 0.04, 0.22), 0x8a5a2a, 0, 0.45, -0.27);
+        P(T, new THREE.BoxGeometry(0.2, 0.08, 0.02), J, 0, 0.3, -0.38);
+        break;
+      case 'flight': // flight jacket with a fleece collar and a folding kite on the back
+        P(T, new THREE.TorusGeometry(0.15, 0.06, 4, 12), 0xfff2d8, 0, 0.57, 0, Math.PI / 2 + 0.2);
+        // two diamond kites folded on the back like wings
+        for (const sx of [-1, 1]) {
+          P(T, new THREE.OctahedronGeometry(0.2, 0).scale(1.15, 1.7, 0.12), sx > 0 ? A : J, sx * 0.24, 0.38, -0.24, 0, sx * 0.25, sx * -0.5);
+          P(T, rbox(0.02, 0.5, 0.02, 0.008), DARK, sx * 0.24, 0.38, -0.27, 0, 0, sx * -0.5);
+        }
+        P(T, new THREE.CylinderGeometry(0.012, 0.012, 0.7, 4), DARK, 0, 0.36, -0.22);
+        break;
+      case 'track': // school track suit: side stripes, rising-sun badge, knee socks
+        for (const arm of [this.armL, this.armR]) P(arm, rbox(0.03, 0.28, 0.03, 0.01), 0xffffff, arm === this.armL ? 0.065 : -0.065, -0.15, 0);
+        for (const leg of [this.legL, this.legR]) P(leg, rbox(0.03, 0.4, 0.03, 0.01), 0xffffff, leg === this.legL ? 0.09 : -0.09, -0.2, 0);
+        P(T, new THREE.CylinderGeometry(0.11, 0.11, 0.02, 14), 0xffc94a, 0, 0.36, -0.17, Math.PI / 2);
+        for (let i = 0; i < 6; i++) P(T, rbox(0.022, 0.1, 0.01, 0.005), 0xff6a2a, Math.cos(i * Math.PI / 3) * 0.15, 0.36 + Math.sin(i * Math.PI / 3) * 0.15, -0.17, Math.PI / 2, 0, i * Math.PI / 3 - Math.PI / 2);
+        for (const shin of [this.shinL, this.shinR]) P(shin, new THREE.CylinderGeometry(0.1, 0.12, 0.16, 9), 0xffffff, 0, -0.17, 0);
+        P(T, rbox(0.42, 0.08, 0.06, 0.02), A, 0, 0.6, 0.06, 0.3);
+        break;
     }
   }
 

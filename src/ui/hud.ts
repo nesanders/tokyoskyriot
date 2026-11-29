@@ -16,7 +16,7 @@ export class HUD {
   private clock: HTMLElement; private shot: HTMLElement;
   private possA: HTMLElement; private possB: HTMLElement;
   private boostFill: HTMLElement; private funkFill: HTMLElement; private funkLabel: HTMLElement;
-  private meter: HTMLElement; private meterFill: HTMLElement;
+  private meter: HTMLElement; private meterFill: HTMLElement; private sweet!: HTMLElement; private sweetWin = 0;
   private tricks: HTMLElement;
   private comboEl: HTMLElement;
   private announceEl: HTMLElement;
@@ -67,7 +67,7 @@ export class HUD {
 
     this.meter = el('div', 'shotmeter hidden', this.root);
     const mt = el('div', 'smtrack', this.meter);
-    const sweet = el('div', 'smsweet', mt);
+    const sweet = this.sweet = el('div', 'smsweet', mt);
     sweet.style.bottom = `${(SHOT_SWEET - SHOT_PERFECT_WIN) * 100 / 1.15}%`;
     sweet.style.height = `${(SHOT_PERFECT_WIN * 2) * 100 / 1.15}%`;
     this.meterFill = el('div', 'smfill', mt);
@@ -126,13 +126,18 @@ export class HUD {
     this.funkLabel.textContent = full ? 'FUNK READY!' : 'FUNK';
     this.funkFill.parentElement!.parentElement!.classList.toggle('ready', full);
   }
-  shotMeter(x: number, y: number, charge: number | null) {
+  shotMeter(x: number, y: number, charge: number | null, win = SHOT_PERFECT_WIN) {
     if (charge === null) { this.meter.classList.add('hidden'); return; }
     this.meter.classList.remove('hidden');
+    if (win !== this.sweetWin) {
+      this.sweetWin = win;
+      this.sweet.style.bottom = `${(SHOT_SWEET - win) * 100 / 1.15}%`;
+      this.sweet.style.height = `${(win * 2) * 100 / 1.15}%`;
+    }
     this.meter.style.transform = `translate(${x + 40}px, ${y - 60}px)`;
     this.meterFill.style.height = `${Math.min(1, charge / 1.15) * 100}%`;
     const err = Math.abs(charge - SHOT_SWEET);
-    this.meterFill.classList.toggle('perfect', err < SHOT_PERFECT_WIN);
+    this.meterFill.classList.toggle('perfect', err < win);
   }
 
   trick(text: string, pts: number) {

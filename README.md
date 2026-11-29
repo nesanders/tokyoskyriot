@@ -8,6 +8,14 @@ Models, textures, graffiti and the synth instruments are generated in code at bo
 scratches and breakbeats are real recordings: CC0 (public domain) samples from freesound.org, cut and
 processed by `tools/build_samples.py` into `public/samples/`. Credits are in `public/samples/CREDITS.md`.
 
+![Title screen over Shibuya Skydeck](docs/screenshots/title.jpg)
+
+| | |
+|---|---|
+| ![Shibuya Skydeck](docs/screenshots/skydeck.jpg) | ![Matsuri Shrine](docs/screenshots/shrine.jpg) |
+| ![Cloudreach Isle](docs/screenshots/isle.jpg) | ![Daybreak Heights](docs/screenshots/daybreak.jpg) |
+| ![Harbor Shotengai](docs/screenshots/street.jpg) | ![Canal Underpass](docs/screenshots/canal.jpg) |
+
 ## Run it
 
 ```bash
@@ -19,21 +27,33 @@ npm run preview    # serve the build
 
 ## Controls
 
-| Action | Keyboard / Mouse | Gamepad | Touch |
-|---|---|---|---|
-| Skate | WASD / arrows | Left stick | Drag on the left side |
-| Camera | Mouse (click to lock), C to recentre | Right stick | Drag on the right side |
-| Jump / ollie | Space | A | JUMP |
-| Shoot (hold, release on the line) / dunk near the rim | J or left click | X | SHOOT |
-| Pass (aims with the stick) / call for the ball | K or right click | B | PASS |
-| Steal | L / E | Y | STEAL |
-| Boost (ram the ball carrier to body-check) | Shift | LT / RT | BOOST |
-| Air trick (spin) | Q | LB / RB | TRICK |
-| Pause | Esc / P | Start | II |
+The keyboard layout is split by hand. Play **left hand + mouse**, or **both hands on the keyboard**
+(left hand skates on WASD, right hand handles the ball on J K L). Every action has one key per hand.
+
+| Action | Left hand (+ mouse) | Right hand (keys only) | Gamepad | Touch |
+|---|---|---|---|---|
+| Skate | W A S D | (left hand on W A S D) | Left stick | Drag on the left side |
+| Camera | Mouse (click to lock), R recentres | O recentres | Right stick | Drag on the right side |
+| Jump / ollie | Space | I (or Space) | A | JUMP |
+| Shoot (hold, release on the line) / dunk near the rim | Left click | J | X | SHOOT |
+| **Block** (the shoot button when you don't have the ball) | Left click | J | X | BLOCK |
+| Pass (aims with the stick) / call for the ball | Right click | K | B | PASS |
+| Steal | E | L | Y | STEAL |
+| Boost (ram the ball carrier to body-check) | Left Shift | ; | LT / RT | BOOST |
+| Air trick (spin) | Q | U | LB / RB | TRICK |
+| Pause | Esc | P | Start | II |
+
+![How To Play: keyboard diagram](docs/screenshots/controls.jpg)
 
 **Core loop:** skate and grind to string combos. Combos refill **BOOST** and charge **FUNK**.
 A full FUNK meter makes your next shot or dunk a guaranteed **+1 Funk Shot**. Land spins cleanly,
 because bailing drops the ball. Rails and kickers feed straight into air dunks.
+
+**Blocking:** on defence, the shoot button launches a block leap with both hands up. Time it to the
+shooter's release to swat the shot (**REJECTED!**), meet a dunker in the air to **STUFF** it, or leap into a
+passing lane to deflect a pass. A block at the top of the leap is strongest, a perfect release is harder to
+block, and Funk Shots can't be blocked. A whiffed leap leaves you briefly unable to leap again. AI defenders
+block too.
 
 ## Courts
 
@@ -51,19 +71,25 @@ Pick a court from Quick Match or Free Skate. Shared builders live in `src/world/
 
 ## Crews
 
-Quick Match: pick a court, then your crew and the rival crew. The crew-select screen shows both lineups on court.
-Each crew has its own colours, look and stat leanings. Every crew's stats add up to the same total.
+Quick Match: pick a court, then your crew and the rival crew. The crew-select screen shows both lineups on
+court, each crew's perk and stat bars, and a map of Japan with the trip the visiting crew makes to the court.
 
-| Crew | Home court | Players (flash · bruiser · sniper) | Leaning |
-|---|---|---|---|
-| **Rhythm Raiders** | Shibuya Skydeck | Kaze · Boombox · Mikan | Balanced rooftop b-boys |
-| **Chrome Koi** | Canal Underpass | Volt · Tora · Suzu | Fastest on the flat |
-| **Lantern Foxes** | Matsuri Shrine | Kon · Daiko · Hotaru | Festival tricksters, fox masks; big air |
-| **Shutterbugs** | Harbor Shotengai | Ramune · Gen · Momo | Tough defence, sure hands |
-| **Cloud Kites** | Cloudreach Isle | Hayate · Kumo · Sora | Aviator high-flyers, long-range shooting |
-| **Morning Glory** | Daybreak Heights | Hinata · Genki · Yuzu | Hill-town grinders with a heavy bruiser |
+![Crew select with the road-trip map](docs/screenshots/crew-select.jpg)
 
-The crews live in `src/game/teams.ts`.
+Each crew has its own uniform cut and body types, stat leanings and a **signature perk**. Every crew's stats
+add up to the same total, so picks change how a match plays rather than who is favoured.
+
+| Crew | Home court (based on) | Players (flash · bruiser · sniper) | Uniform | Leaning | Perk |
+|---|---|---|---|---|---|
+| **Rhythm Raiders** | Shibuya Skydeck (Tokyo) | Kaze · Boombox · Mikan | Puffer hoodies, gold chains, boombox backpacks | Handling, shooting | **On the One**: 75% wider perfect-release window |
+| **Chrome Koi** | Canal Underpass (Osaka) | Volt · Tora · Suzu | Sleek drysuits with fins and glowing visors | Speed | **Slipstream**: +5% top speed, boost drains 40% slower |
+| **Lantern Foxes** | Matsuri Shrine (Hida) | Kon · Daiko · Hotaru | Happi coats, obi, fox masks and fox tails | Tricks | **Kitsune Spin**: 35% faster spins, +30% trick points |
+| **Shutterbugs** | Harbor Shotengai (Seto Inland Sea) | Ramune · Gen · Momo | Shop aprons and delivery crates | Defence, handling | **Lockdown**: 30% longer steal reach, better odds, harder to strip |
+| **Cloud Kites** | Cloudreach Isle (over the Hyuga Sea) | Hayate · Kumo · Sora | Flight jackets, aviator goggles, kite wings | Shooting, air | **Tailwind**: fall 20% slower, long threes barely lose accuracy |
+| **Morning Glory** | Daybreak Heights (Hakodate) | Hinata · Genki · Yuzu | Striped track suits with a rising-sun badge | Defence | **Rail Rush**: grinds keep speed and refill boost; only full-speed checks knock them loose |
+
+The map shows how the visitors travel (shinkansen, red-eye flight or sky-skiff) with the distance and trip time.
+The crews live in `src/game/teams.ts`, and the map in `src/ui/japanmap.ts`.
 
 ## The deck (arena interaction)
 
@@ -122,6 +148,6 @@ the extras off entirely, and HIGH adds 4x MSAA.
 2. ~~Core loop~~ (skate, shoot, pass, steal, dunk, style → funk)
 3. Environments: more arenas (storm-drain canal, highway interchange, shrine, mall atrium, maglev yard)
 4. Systems: power-ups, hazards, graffiti tagging spots, deeper AI roles, replays
-5. Content: tournament ladder, trick challenges, 1v1 / H-O-R-S-E, unlockables
-6. Characters: full crews with signature moves
+5. Content: tournament ladder (a road trip across the map), trick challenges, 1v1 / H-O-R-S-E, unlockables
+6. ~~Characters: full crews with signature perks~~
 7. Story: pirate-radio framing, rival crews, comic-panel cutscenes

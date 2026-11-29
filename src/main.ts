@@ -7,7 +7,8 @@ import { Input } from './core/input';
 import { ARENAS, getArena, arenaKey } from './world/arenas';
 import type { Arena } from './world/kit';
 import { Game, Mode } from './game/game';
-import { TEAMS, Team, teamById, homeTeam, applyTeams } from './game/teams';
+import { TEAMS, Team, teamById, homeTeam, applyTeams, teamStats } from './game/teams';
+import { japanMap } from './ui/japanmap';
 import { CharacterModel } from './game/character';
 import type { AnimInput } from './game/anim';
 import { HUD } from './ui/hud';
@@ -159,7 +160,13 @@ function arenaMenu(mode: Mode) {
 // ---------------------------------------------------------------------------
 // crew select: your crew and the rival, previewed as a live lineup on court
 // ---------------------------------------------------------------------------
-const rivalFor = (mine: Team) => { const r = teamById(settings.rival); return r.id === mine.id ? TEAMS[(TEAMS.indexOf(mine) + 1) % TEAMS.length] : r; };
+const rivalFor = (mine: Team) => {
+  // keep the stored pick valid so the shown rival only ever changes when the player changes it
+  if (!settings.rival || teamById(settings.rival).id !== settings.rival || settings.rival === mine.id) settings.rival = TEAMS[(TEAMS.indexOf(mine) + 1) % TEAMS.length].id;
+  return teamById(settings.rival);
+};
+/** debug/screenshot hook: override the crew-select camera */
+const debugView: { cam: { p: [number, number, number]; l: [number, number, number] } | null } = { cam: null };
 const lineupModels = new Map<string, CharacterModel[]>();
 const lineup = new THREE.Group();
 let lineupOn = false;
@@ -181,10 +188,18 @@ function showLineup(a: Team, b: Team | null) {
 }
 function clearLineup() { lineup.clear(); scene.remove(lineup); lineupOn = false; }
 
+function statBars(t: Team) {
+  const st = teamStats(t);
+  const rows: [string, number][] = [['SPD', st.speed], ['SHT', st.shooting], ['HDL', st.handling], ['DEF', st.defense], ['TRK', st.tricks]];
+  // 0.85..1.25 maps onto the bar
+  return '<div class="cb">' + rows.map(([k, v]) => `<span><i>${k}</i><em><u style="width:${Math.round(Math.max(0.06, Math.min(1, (v - 0.85) / 0.4)) * 100)}%"></u></em></span>`).join('') + '</div>';
+}
+
 function crewCard(t: Team, label: string) {
   const roles: Record<string, string> = { flash: 'FLASH', bruiser: 'BRUISER', sniper: 'SNIPER' };
   return `<div class="crew" style="--c:${t.colors.css}"><div class="cl">${label}</div><div class="cn">${t.name}</div>`
-    + `<div class="cm">“${t.motto}”</div><div class="cs">${t.style}</div><div class="cr">${t.members.map((m) => `<span><b>${m.name}</b> ${roles[m.role]}</span>`).join('')}</div>`
+    + `<div class="cm">“${t.motto}”</div><div class="cs">${t.style}</div>`
+    + `<div class="cp"><b>${t.perk.name}</b> ${t.perk.desc}</div>${statBars(t)}<div class="cr">${t.members.map((m) => `<span><b>${m.name}</b> ${roles[m.role]}</span>`).join('')}</div>`
     + `<div class="ch">HOME COURT: ${ARENAS.find((a) => a.id === t.home)?.name ?? ''}</div></div>`;
 }
 
@@ -193,7 +208,9 @@ function crewMenu(mode: Mode) {
   if (!settings.rival || settings.rival === settings.team) settings.rival = homeTeam(court).id;
   const info = () => {
     const mine = teamById(settings.team);
-    return `<div class="crews">${crewCard(mine, 'YOUR CREW')}${mode === 'match' ? '<div class="vs">VS</div>' + crewCard(rivalFor(mine), 'RIVAL CREW') : ''}</div>`;
+    const rival = mode === 'match' ? rivalFor(mine) : null;
+    return `<div class="crews">${crewCard(mine, 'YOUR CREW')}${rival ? '<div class="vs">VS</div>' + crewCard(rival, 'RIVAL CREW') : ''}</div>`
+      + japanMap(mine, rival, court, TEAMS);
   };
   const refresh = () => {
     const mine = teamById(settings.team);
@@ -206,8 +223,12 @@ function crewMenu(mode: Mode) {
     const mine = teamById(settings.team);
     let i = TEAMS.findIndex((t) => t.id === (k === 'team' ? mine.id : rivalFor(mine).id));
     do i = (i + d + TEAMS.length) % TEAMS.length; while (k === 'rival' && TEAMS[i].id === mine.id);
-    settings[k] = TEAMS[i].id;
-    if (k === 'team' && settings.rival === settings.team) settings.rival = TEAMS[(i + 1) % TEAMS.length].id;
+    if (k === 'team') {
+      // picking the rival's crew swaps the two picks once, instead of shoving the rival along every step
+      const prev = mine.id;
+      settings.team = TEAMS[i].id;
+      if (settings.rival === settings.team) settings.rival = prev;
+    } else settings.rival = TEAMS[i].id;
     refresh();
   };
   const items = [
@@ -239,18 +260,33 @@ function mainMenu() {
   });
 }
 
+// QWERTY diagram: left-hand keys in cyan, right-hand keys in pink
+const KB_ROWS: [string, string][][] = [
+  [['Q', 'L:TRICK'], ['W', 'L:SKATE'], ['E', 'L:STEAL'], ['R', 'L:CAM'], ['T', ''], ['Y', ''], ['U', 'R:TRICK'], ['I', 'R:JUMP'], ['O', 'R:CAM'], ['P', 'PAUSE']],
+  [['A', 'L:SKATE'], ['S', 'L:SKATE'], ['D', 'L:SKATE'], ['F', ''], ['G', ''], ['H', ''], ['J', 'R:SHOOT'], ['K', 'R:PASS'], ['L', 'R:STEAL'], [';', 'R:BOOST']],
+  [['⇧', 'L:BOOST'], ['Z', ''], ['X', ''], ['C', ''], ['V', ''], ['B', ''], ['N', ''], ['M', ''], [',', ''], ['.', '']],
+];
+const keyboardDiagram = () => '<div class="kbd">' + KB_ROWS.map((row, r) => `<div class="kr" style="--o:${[0, 0.35, 0.1][r]}">` + row.map(([k, f]) => {
+  const [hand, fn] = f.includes(':') ? f.split(':') : ['', f];
+  return `<div class="k ${hand === 'L' ? 'kl' : hand === 'R' ? 'kr2' : fn ? 'kx' : ''}"><b>${k}</b>${fn ? `<i>${fn}</i>` : ''}</div>`;
+}).join('') + '</div>').join('') + '<div class="kr" style="--o:2.2"><div class="k kl kb ks"><b>SPACE</b><i>JUMP</i></div></div></div>'
+  + '<div class="kleg"><span class="kl">LEFT HAND</span> + mouse: look, left click shoot / block, right click pass · '
+  + '<span class="kr2">RIGHT HAND</span> for keyboard-only play</div>';
+
 const CONTROLS = `
+${keyboardDiagram()}
 <table class="ctrl">
-<tr><th></th><th>KEYBOARD / MOUSE</th><th>GAMEPAD</th><th>TOUCH</th></tr>
-<tr><td>Skate</td><td>W A S D</td><td>Left stick</td><td>Left side drag</td></tr>
-<tr><td>Camera</td><td>Mouse (click to lock) · C recentre</td><td>Right stick · L3/R3</td><td>Right side drag</td></tr>
-<tr><td>Jump / ollie</td><td>Space</td><td>A</td><td>JUMP</td></tr>
-<tr><td>Shoot (hold, release at the line) · Dunk near rim</td><td>J / Left click</td><td>X</td><td>SHOOT</td></tr>
-<tr><td>Pass (aim with stick) · Call for ball</td><td>K / Right click</td><td>B</td><td>PASS</td></tr>
-<tr><td>Steal · Swipe</td><td>L / E</td><td>Y</td><td>STEAL</td></tr>
-<tr><td>Boost (ram the carrier to body check)</td><td>Shift</td><td>LT / RT</td><td>BOOST</td></tr>
-<tr><td>Air trick (spin)</td><td>Q</td><td>LB / RB</td><td>TRICK</td></tr>
-<tr><td>Pause</td><td>Esc / P</td><td>Start</td><td>II</td></tr>
+<tr><th></th><th>LEFT HAND (+ MOUSE)</th><th>RIGHT HAND (KEYS ONLY)</th><th>GAMEPAD</th><th>TOUCH</th></tr>
+<tr><td>Skate</td><td>W A S D</td><td>(left hand on W A S D)</td><td>Left stick</td><td>Left side drag</td></tr>
+<tr><td>Camera</td><td>Mouse (click to lock) · R recentre</td><td>O recentre</td><td>Right stick · L3/R3</td><td>Right side drag</td></tr>
+<tr><td>Jump / ollie</td><td>Space</td><td>I (or Space)</td><td>A</td><td>JUMP</td></tr>
+<tr><td>Shoot (hold, release at the line) · Dunk near rim</td><td>Left click</td><td>J</td><td>X</td><td>SHOOT</td></tr>
+<tr><td><b>Block</b> (shoot button without the ball)</td><td>Left click</td><td>J</td><td>X</td><td>BLOCK</td></tr>
+<tr><td>Pass (aim with stick) · Call for ball</td><td>Right click</td><td>K</td><td>B</td><td>PASS</td></tr>
+<tr><td>Steal · Swipe</td><td>E</td><td>L</td><td>Y</td><td>STEAL</td></tr>
+<tr><td>Boost (ram the carrier to body check)</td><td>Left Shift</td><td>;</td><td>LT / RT</td><td>BOOST</td></tr>
+<tr><td>Air trick (spin)</td><td>Q</td><td>U</td><td>LB / RB</td><td>TRICK</td></tr>
+<tr><td>Pause</td><td>Esc</td><td>P</td><td>Start</td><td>II</td></tr>
 </table>
 <div class="tips">
 <b>Style feeds the game.</b> Grind rails, catch big air off the quarter pipes and spin to build combos.
@@ -261,7 +297,8 @@ Land jumps <i>straight</i>. Bail mid-spin and you drop the ball. Rails and kicke
 <b>Boost rings</b> give a burst of speed. <b>Rails are solid</b>: jump onto them, or brush one at speed to hop on automatically. The centre <b>rail ring</b> (open at both ends) and the funbox ledges chain grinds. Grab <b>power-ups</b>: TURBO (endless boost), MAGNET (steals and catches),
 FUNK (instant Funk), QUAKE (knocks back nearby rivals). Skate through the four <b>TAG</b> spots; hold three for <b>TERRITORY</b>, which boosts shooting and recharge.
 Watch out for the patrol <b>drones</b> behind the baselines. The trailing team recharges faster.<br/><br/>
-<b>Crews:</b> after choosing a court, pick your crew and the rival with ◀ ▶. Six crews, one from each court. Each has its own colours and stat leanings, but every crew is equally strong overall. Every court has its own track.<br/><br/>
+<b>Blocking:</b> on defence, press SHOOT without the ball to leap with both hands up. Time it to the shooter's release to swat the shot (<b>REJECTED!</b>), meet a dunker at the rim to <b>STUFF</b> it, or jump a passing lane to deflect a pass. Mistime it and you're stuck in the air for a moment.<br/><br/>
+<b>Crews:</b> after choosing a court, pick your crew and the rival with ◀ ▶, and see the trip on the map. Six crews, one from each court, each with its own look, stat leanings and a <b>signature perk</b>. Every crew is equally strong overall. Every court has its own track.<br/><br/>
 <b>Courts:</b> <b>Canal Underpass</b> has water <b>currents</b> that sweep you along the banks, high <b>pipe rails</b> across the court, and a centre <b>geyser</b> that erupts every few seconds (it throws the ball too).
 Dodge the trash barges. <b>Matsuri Shrine</b> has <b>taiko drums</b> that launch you much higher if you hit them <b>on the beat</b>; the giant <b>torii beams</b> are grind rails,
 and the stone stairs have handrails. Mind the parade float. <b>Harbor Shotengai</b>: every shopfront is wall-rideable and the awnings are rails, but get off the
@@ -365,8 +402,8 @@ function startGame(mode: Mode) {
   hud.show(true, mode === 'match');
   touch.show(input.lastDevice === 'touch');
   hud.setHint(input.lastDevice === 'touch' ? '' : input.lastDevice === 'gamepad'
-    ? 'X shoot · B pass · A jump · Y steal · RT boost · RB trick'
-    : 'click to lock mouse · J shoot · K pass · SPACE jump · L steal · SHIFT boost · Q trick');
+    ? 'X shoot/block · B pass · A jump · Y steal · RT boost · RB trick'
+    : 'click / J shoot·block · right-click / K pass · E / L steal · SPACE jump · SHIFT / ; boost · Q / U trick');
   const tr = ALL_TRACKS.find((t) => t.id === arena.track) ?? MATCH_TRACKS[trackIdx++ % MATCH_TRACKS.length];
   music?.start(tr);
   hud.nowPlaying(tr.title, tr.artist);
@@ -436,6 +473,7 @@ function frame(now: number) {
       acc += dt;
       let n = 0;
       while (acc >= STEP && n < 4) { game.update(STEP); acc -= STEP; n++; input.consumeEdges(); }
+      if (input.lastDevice === 'touch') touch.setShootLabel(game.ball.owner === game.human);
       if (acc > STEP * 4) acc = 0;
     }
     game.sync(dt);
@@ -449,8 +487,9 @@ function frame(now: number) {
     arena.update(dt, menuT);
     if (lineupOn) {
       // crew select: a slow push-in on the two lineups at centre court
-      menuCam.position.set(Math.sin(menuT * 0.15) * 0.8, 1.2, 6.6);
-      menuCam.lookAt(0, 0.15, 0);
+      const v = debugView.cam;
+      menuCam.position.set(...(v?.p ?? [Math.sin(menuT * 0.15) * 0.8, 1.2, 6.6]));
+      menuCam.lookAt(...(v?.l ?? [0, 0.15, 0]));
       for (const m of lineup.children) for (const c of lineupModels.values()) for (const cm of c) if (cm.root === m) cm.update(dt, idlePose);
     } else {
       const a = menuT * 0.07;
@@ -477,4 +516,4 @@ requestAnimationFrame(frame);
 void init();
 
 // debug handle for testing in the console
-(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena, crewMenu };
+(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena, crewMenu, debugView, lineup };

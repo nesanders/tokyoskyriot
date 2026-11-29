@@ -17,8 +17,11 @@ export interface SkaterStats {
 
 export type Role = 'flash' | 'sniper' | 'bruiser';
 
+/** Crew signature abilities (see teams.ts). */
+export type Perk = 'groove' | 'slipstream' | 'kitsune' | 'lockdown' | 'tailwind' | 'railrush';
+
 export interface SkaterDef {
-  name: string; look: Look; stats: SkaterStats; role: Role;
+  name: string; look: Look; stats: SkaterStats; role: Role; perk?: Perk;
 }
 
 export type SkaterState = 'skate' | 'air' | 'grind' | 'wall' | 'dunk' | 'hang' | 'stun';
@@ -111,6 +114,13 @@ export class Skater {
   private prevYaw = 0;
   boosting = false;
   wantBall = 0;
+  // blocking: SHOOT without the ball leaps with both hands up
+  blockT = 0;
+  blockCd = 0;
+  blockHit = false;
+  /** which dunk (by start time) this skater's current leap has already contested */
+  blockTried = -1;
+  dunkStart = 0;
 
   constructor(public def: SkaterDef, public team: number, public slot: number) {
     this.model = new CharacterModel(def.look);
@@ -124,6 +134,10 @@ export class Skater {
   get name() { return this.def.name; }
   hasBall(ctx: GameCtx) { return ctx.ball.owner === this; }
   get shooting() { return this.shootT >= 0; }
+  get perk() { return this.def.perk; }
+  /** half-width of the perfect-release window on the shot meter */
+  get perfectWin() { return SHOT_PERFECT_WIN * (this.def.perk === 'groove' ? 1.75 : 1); }
+  get blocking() { return this.blockT > 0; }
   get airborne() { return this.state === 'air' || this.state === 'dunk' || this.state === 'hang' || this.state === 'wall'; }
 
   spawn(p: THREE.Vector3, facing: number) {
@@ -143,7 +157,8 @@ export class Skater {
     const it = this.intent;
     const w = ctx.world;
     this.stealCd -= dt; this.catchCd -= dt; this.railCd -= dt; this.wallBonk -= dt; this.wallCd -= dt; this.padCd -= dt;
-    this.turboT -= dt; this.magnetT -= dt;
+    this.turboT -= dt; this.magnetT -= dt; this.blockCd -= dt;
+    if (this.blockT > 0) { this.blockT -= dt; if (this.blockT <= 0 && !this.blockHit) this.blockCd = Math.max(this.blockCd, 0.45); }
     this.jumpBuffer = it.jumpPressed ? 0.12 : this.jumpBuffer - dt;
     this.wantBall -= dt;
     const act = ctx.canAct();
@@ -167,8 +182,9 @@ export class Skater {
         if (release || !has) {
           if (has) {
             const err = Math.abs(charge - SHOT_SWEET);
-            const perfect = err < SHOT_PERFECT_WIN;
-            const q = perfect ? 1 : clamp(1 - (err - SHOT_PERFECT_WIN) / 0.42, 0, 1);
+            const win = this.perfectWin;
+            const perfect = err < win;
+            const q = perfect ? 1 : clamp(1 - (err - win) / 0.42, 0, 1);
             ctx.releaseShot(this, q, perfect);
             this.model.animator.trigger('release');
           }
@@ -179,6 +195,7 @@ export class Skater {
       } else if (!has && it.passPressed && this.isHuman) {
         ctx.callForBall(this);
       }
+      if (!has && it.shootPressed && this.blockCd <= 0 && this.state !== 'grind' && this.state !== 'wall') this.startBlock(ctx);
       if (!has && it.stealPressed && this.stealCd <= 0) {
         this.stealCd = 0.75;
         ctx.trySteal(this);
@@ -196,7 +213,8 @@ export class Skater {
 
     // ---- meters
     if (this.turboT > 0) this.boost = 1;
-    else if (this.boosting) this.boost = Math.max(0, this.boost - PHYS.boostDrain * dt);
+    else if (this.boosting) this.boost = Math.max(0, this.boost - PHYS.boostDrain * (this.perk === 'slipstream' ? 0.6 : 1) * dt);
+    else if (this.state === 'grind' && this.perk === 'railrush') this.boost = Math.min(1, this.boost + PHYS.boostRegen * 1.6 * this.regenMul * dt);
     else this.boost = Math.min(1, this.boost + PHYS.boostRegen * this.regenMul * dt);
 
     // ---- combo banking
@@ -231,7 +249,7 @@ export class Skater {
       const steep = this.normal.y < 0.82;
       const hs = hLen(this.vel);
       if (!steep) {
-        const maxS = (this.boosting ? PHYS.boostSpeed : PHYS.maxSpeed * Math.max(0.35, mag)) * st.speed * (this.hasBall(ctx) ? 0.94 : 1) * (this.turboT > 0 ? 1.15 : 1);
+        const maxS = (this.boosting ? PHYS.boostSpeed : PHYS.maxSpeed * Math.max(0.35, mag)) * st.speed * (this.perk === 'slipstream' ? 1.05 : 1) * (this.hasBall(ctx) ? 0.94 : 1) * (this.turboT > 0 ? 1.15 : 1);
         let speed = hs;
         let yaw = hs > 0.6 ? Math.atan2(this.vel.x, this.vel.z) : this.facing;
         if (mag > 0.1) {
@@ -340,7 +358,7 @@ export class Skater {
       const l = v.length();
       if (l > 1e-4) v.multiplyScalar(speed / l);
     } else {
-      v.y -= PHYS.gravity * h;
+      v.y -= PHYS.gravity * h * (this.perk === 'tailwind' && v.y < 0 ? 0.8 : 1);
       let nx = p.x + v.x * h, nz = p.z + v.z * h;
       const ny = p.y + v.y * h;
       let gNew = w.groundAt(nx, nz);
@@ -477,6 +495,23 @@ export class Skater {
     if (this.rail) { this.rail = null; this.grounded = false; this.state = 'stun'; }
   }
 
+  /** Defensive leap with both hands up. Grounded: a vertical jump; airborne: a mid-air swat. */
+  private startBlock(ctx: GameCtx) {
+    this.blockT = this.grounded ? 0.62 : 0.4;
+    this.blockCd = 1.05;
+    this.blockHit = false;
+    this.model.animator.trigger('block');
+    if (this.grounded || this.coyote > 0) {
+      const j = PHYS.jumpSpeed * (0.92 + 0.12 * this.def.stats.defense);
+      this.vel.y = Math.max(this.vel.y, 0) + j;
+      // plant: a block jump goes up, not forward
+      this.vel.x *= 0.55; this.vel.z *= 0.55;
+      this.coyote = 0;
+      this.leaveGround(ctx, false);
+      ctx.sfx('jump', this.pos);
+    }
+  }
+
   private queueSpin(ctx: GameCtx) {
     const remaining = Math.abs(this.spinTarget - this.spin);
     if (remaining > Math.PI * 1.2) return; // one queued spin at a time
@@ -523,7 +558,7 @@ export class Skater {
       tmp.set(Math.sin(this.facing), 0, Math.cos(this.facing));
       this.railSign = tmp.dot(r.dir) >= 0 ? 1 : -1;
     }
-    this.railSpeed = Math.max(PHYS.grindMinSpeed, Math.abs(along) * 1.05, hLen(this.vel) * 0.85);
+    this.railSpeed = Math.max(PHYS.grindMinSpeed, Math.abs(along) * 1.05, hLen(this.vel) * 0.85) * (this.perk === 'railrush' ? 1.15 : 1);
     this.grounded = false;
     this.grindTime = 0;
     this.grindSide = Math.random() < 0.5 ? 1 : -1;
@@ -542,7 +577,7 @@ export class Skater {
     const canControl = ctx.canAct();
     this.grindTime += dt;
     const slope = r.dir.y * this.railSign;
-    this.railSpeed += -PHYS.grindAccelSlope * slope * dt - PHYS.grindFriction * dt;
+    this.railSpeed += -PHYS.grindAccelSlope * slope * dt - PHYS.grindFriction * (this.perk === 'railrush' ? 0.3 : 1) * dt;
     this.boosting = canControl && it.boost && this.boost > 0.02;
     if (this.boosting) this.railSpeed = Math.min(PHYS.boostSpeed + 2, this.railSpeed + 14 * dt);
     this.railSpeed = clamp(this.railSpeed, 2.5, 26);
@@ -710,6 +745,7 @@ export class Skater {
     this.dunkArc = 0.9 + Math.max(0, 2.5 - (this.dunkFrom.y - this.dunkTo.y) * 0.4);
     this.dunkT = 0;
     this.dunkContested = false;
+    this.dunkStart = ctx.time;
     const spinny = this.spinTarget !== this.spin;
     this.dunkName = name ? name : fromRail ? 'RAIL JAM' : spinny ? '360 JAM' : wasAir ? (this.vertAir ? 'SKY SLAM' : 'TOMAHAWK') : Math.random() < 0.5 ? 'WINDMILL' : 'POWER DUNK';
     this.spin = 0;
@@ -729,6 +765,8 @@ export class Skater {
       this.dunkContested = true;
       if (ctx.contestDunk(this)) return;
     }
+    // a defender who times a block leap into the flight gets their own look at it
+    if (u > 0.25 && u < 0.92 && ctx.contestDunk(this, true)) return;
     if (u >= 1) {
       ctx.dunkSlam(this);
       this.model.animator.trigger('dunkSlam');
@@ -768,7 +806,7 @@ export class Skater {
     if (!c.active) { c.active = true; c.names = []; c.points = 0; }
     c.timer = 0;
     c.names.push(name);
-    c.points += pts * this.def.stats.tricks;
+    c.points += pts * this.def.stats.tricks * (this.perk === 'kitsune' ? 1.3 : 1);
     ctx.styleEvent(this, name, Math.round(pts));
   }
 
@@ -797,7 +835,7 @@ export class Skater {
     m.root.position.copy(this.pos);
     // spin toward target
     if (this.spin !== this.spinTarget) {
-      const rate = 15 * dt;
+      const rate = 15 * (this.perk === 'kitsune' ? 1.35 : 1) * dt;
       const d = this.spinTarget - this.spin;
       this.spin += Math.sign(d) * Math.min(Math.abs(d), rate);
     }

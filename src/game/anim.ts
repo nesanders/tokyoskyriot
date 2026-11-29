@@ -13,7 +13,7 @@ import { clamp, lerp } from '../core/math';
 export const JOINTS = ['body', 'torso', 'head', 'armL', 'armR', 'foreL', 'foreR', 'handL', 'handR', 'legL', 'legR', 'shinL', 'shinR', 'footL', 'footR'] as const;
 export type Joint = typeof JOINTS[number];
 
-export type AnimEvent = 'jump' | 'land' | 'pass' | 'swipe' | 'catch' | 'release' | 'celebrate' | 'bail' | 'grindOn' | 'dunkSlam' | 'trick';
+export type AnimEvent = 'jump' | 'land' | 'pass' | 'swipe' | 'catch' | 'release' | 'celebrate' | 'bail' | 'grindOn' | 'dunkSlam' | 'trick' | 'block';
 
 export type GrindStyle = 'frontside' | 'soul' | 'royale';
 export type Grab = 'mute' | 'indy' | 'tail' | 'superman';
@@ -127,6 +127,11 @@ export class Animator {
         break;
       case 'trick':
         this.kick('torso', 1, 4);
+        break;
+      case 'block':
+        this.hip[1].v += 1.2;
+        this.squash.v -= 4;
+        this.kick('armL', 0, -9); this.kick('armR', 0, -9);
         break;
     }
   }
@@ -485,6 +490,17 @@ export class Animator {
       this.mix('armR', -1.35, lerp(-0.9, 0.9, sweep), -0.4, w); this.mix('foreR', -0.2, 0, 0, w);
       this.add('torso', 0.25 * w, lerp(-0.5, 0.5, sweep) * w, 0);
       this.hipT[1] -= 0.1 * w;
+    }
+    // block: both hands straight up, then a downward swat
+    const bl = this.since('block');
+    if (bl < 0.7) {
+      const w = bump(bl, 0.7, 0.08);
+      const swat = smoothstep(0.32, 0.5, bl);
+      this.mix('armL', lerp(-3.0, -2.2, swat), 0.1, 0.25, w); this.mix('armR', lerp(-3.05, -2.0, swat), -0.1, -0.2, w);
+      this.mix('foreL', -0.1, 0, 0, w); this.mix('foreR', lerp(-0.05, -0.5, swat), 0, 0, w);
+      this.mix('handL', -0.3, 0, 0, w); this.mix('handR', lerp(-0.3, 0.8, swat), 0, 0, w);
+      this.mix('legL', 0.1, 0, 0.12, w * 0.6); this.mix('legR', 0.1, 0, -0.12, w * 0.6);
+      this.add('torso', -0.15 * w, 0, 0); this.add('head', -0.25 * w, 0, 0);
     }
     // catch
     const ca = this.since('catch');

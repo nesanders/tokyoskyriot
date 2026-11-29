@@ -39,5 +39,5 @@ export interface GameCtx {
   sparks(pos: THREE.Vector3, dir: THREE.Vector3, n: number): void;
   canAct(): boolean;
   /** mid-dunk: returns true if a defender stuffs it */
-  contestDunk(s: Skater): boolean;
+  contestDunk(s: Skater, blockersOnly?: boolean): boolean;
 }

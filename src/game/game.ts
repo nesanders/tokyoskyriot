@@ -172,17 +172,19 @@ export class Game implements GameCtx {
     const three = d > HOOP.threePointRadius;
     let funk = false;
     if (s.funk >= 1) { funk = true; s.funk = 0; perfect = true; quality = 1; }
+    // a defender in a block leap right in front of the shooter can swat it out of the hand
+    if (!funk && this.swatAtRelease(s, from, hoop.rim, perfect)) return;
     // contest from nearest defender
     let contest = 0;
     for (const o of this.skaters) {
       if (o.team === s.team) continue;
       const od = hDist(o.pos, s.pos);
-      const c = clamp((2.4 - od) / 2.4, 0, 1) * (o.airborne ? 1.3 : 1);
+      const c = clamp((2.4 - od) / 2.4, 0, 1) * (o.blocking ? 1.6 : o.airborne ? 1.3 : 1);
       contest = Math.max(contest, c);
     }
     const st = s.def.stats;
     const speedPen = clamp((hLen(s.vel) - 4) / 12, 0, 1);
-    let err = (1 - quality) * 0.62 + (d * 0.011) / st.shooting + contest * 0.32 + speedPen * 0.12;
+    let err = (1 - quality) * 0.62 + (d * (s.perk === 'tailwind' && three ? 0.0065 : 0.011)) / st.shooting + contest * 0.32 + speedPen * 0.12;
     if (perfect) err = 0.02 + contest * 0.08 + d * 0.002;
     if (funk) err = 0;
     if (s.isHuman) err *= 0.92;
@@ -214,6 +216,49 @@ export class Game implements GameCtx {
     }
     this.sfx('shoot', s.pos);
     if (funk) this.o.music?.stinger([{ s: this.calls.funkShot }, { s: 'orch', ch: 'brass', at: 0 }], 1);
+  }
+
+  /** Block at the moment of release. Returns true if the shot was swatted. */
+  private swatAtRelease(s: Skater, from: THREE.Vector3, rim: THREE.Vector3, perfect: boolean): boolean {
+    tmp.subVectors(rim, s.pos).setY(0).normalize();
+    for (const o of this.skaters) {
+      if (o.team === s.team || !o.blocking || o.state === 'stun') continue;
+      tmp2.subVectors(o.pos, s.pos).setY(0);
+      const hd = tmp2.length();
+      if (hd > 2.0) continue;
+      // must be between the shooter and the rim (or right on top of them)
+      if (hd > 0.6 && tmp2.dot(tmp) / hd < 0.15) continue;
+      const hands = o.pos.y + 2.55;
+      if (hands < from.y - 0.1) continue;
+      // best timing: near the top of the leap
+      const timing = clamp(1 - Math.abs(o.vel.y) / 7, 0, 1);
+      let p = (0.3 + 0.45 * timing) * o.def.stats.defense * (1.15 - hd * 0.2) / Math.sqrt(s.def.stats.handling);
+      if (perfect) p *= 0.55;
+      if (o.isHuman) p += 0.1;
+      if (s.isHuman) p *= 0.8;
+      if (Math.random() >= p) continue;
+      this.rejected(o, s, from);
+      return true;
+    }
+    return false;
+  }
+
+  private rejected(o: Skater, s: Skater, at: THREE.Vector3) {
+    o.blockHit = true;
+    o.blockCd = 0.3;
+    const dir = tmp2.set(Math.sin(o.facing), 0, Math.cos(o.facing));
+    this.ball.release(new THREE.Vector3(rand(-2.5, 2.5) + dir.x * 6, rand(1, 3.5), rand(-2.5, 2.5) + dir.z * 6), at.clone());
+    this.ball.shot = null;
+    this.ball.funkGlow = 0;
+    this.ball.noPickup.set(s, 0.6);
+    s.shootT = -1;
+    o.model.animator.trigger('swipe');
+    this.style(o, 'REJECTED!', 220);
+    this.sfx('block', at);
+    this.camera.shake(0.12, 0.2);
+    this.o.input.rumble(0.6, 120);
+    this.particles.burst(at, 14, SPARK, 4, 0.5, 6);
+    if (o.isHuman || s.isHuman) this.o.hud.call(o.isHuman ? 'REJECTED!' : `BLOCKED BY ${o.name}!`);
   }
 
   pass(s: Skater, target: Skater | null) {
@@ -279,8 +324,10 @@ export class Game implements GameCtx {
     if (b.owner && b.owner.team !== s.team && this.inboundProtect <= 0) {
       const c = b.owner;
       const d = hDist(c.pos, s.pos);
-      if (d > BALL.stealRange * (s.magnetT > 0 ? 1.4 : 1) || Math.abs(c.pos.y - s.pos.y) > 1.6) return;
+      if (d > BALL.stealRange * (s.magnetT > 0 ? 1.4 : 1) * (s.perk === 'lockdown' ? 1.3 : 1) || Math.abs(c.pos.y - s.pos.y) > 1.6) return;
       let p = 0.34 * s.def.stats.defense / c.def.stats.handling;
+      if (s.perk === 'lockdown') p += 0.1;
+      if (c.perk === 'lockdown') p *= 0.8;
       if (c.shooting) p += 0.22;
       if (c.state === 'grind' || c.state === 'dunk') p *= 0.4;
       if (s.isHuman) p += 0.12;
@@ -319,14 +366,20 @@ export class Game implements GameCtx {
     s.addTrick(this, s.dunkName, 300);
   }
 
-  contestDunk(s: Skater): boolean {
+  contestDunk(s: Skater, blockersOnly = false): boolean {
     if (!this.ball.owner || this.ball.owner !== s) return false;
     for (const d of this.skaters) {
       if (d.team === s.team || d.state === 'stun') continue;
+      if (blockersOnly) {
+        // each block leap gets one roll against a dunk, when it's in range
+        if (!d.blocking || d.blockTried === s.dunkStart) continue;
+        if (hDist(d.pos, s.pos) > 1.9 || d.pos.y + 3.1 < s.pos.y + 1.6) continue;
+        d.blockTried = s.dunkStart;
+      }
       const hd = hDist(d.pos, s.pos);
-      const reach = d.pos.y + (d.airborne ? 2.7 : 2.25);
-      if (hd < 1.5 && reach > s.pos.y + 1.6) {
-        let p = 0.4 * d.def.stats.defense * (d.airborne ? 1.5 : 0.85) / s.def.stats.handling;
+      const reach = d.pos.y + (d.blocking ? 3.1 : d.airborne ? 2.7 : 2.25);
+      if (hd < (d.blocking ? 1.9 : 1.5) && reach > s.pos.y + 1.6) {
+        let p = 0.4 * d.def.stats.defense * (d.blocking ? 2.1 : d.airborne ? 1.5 : 0.85) / s.def.stats.handling;
         if (d.isHuman) p += 0.15;
         if (s.funk >= 1) p = 0;
         if (Math.random() < p) {
@@ -334,6 +387,7 @@ export class Game implements GameCtx {
           this.fumble(s, tmp);
           s.state = 'air';
           s.knock(this, tmp, 4);
+          d.blockHit = true;
           this.style(d, 'STUFFED!', 250);
           this.sfx('block', s.pos);
           this.camera.shake(0.2, 0.25);
@@ -746,7 +800,7 @@ export class Game implements GameCtx {
     if (h.shooting) {
       h.model.root.updateMatrixWorld();
       tmp.copy(h.pos).setY(h.pos.y + 1.4).project(this.camera.cam);
-      hud.shotMeter((tmp.x * 0.5 + 0.5) * innerWidth, (-tmp.y * 0.5 + 0.5) * innerHeight, h.shootT / SHOT_METER);
+      hud.shotMeter((tmp.x * 0.5 + 0.5) * innerWidth, (-tmp.y * 0.5 + 0.5) * innerHeight, h.shootT / SHOT_METER, h.perfectWin);
     } else hud.shotMeter(0, 0, null);
   }
 
@@ -778,6 +832,8 @@ export class Game implements GameCtx {
             if (!hit.boosting || this.ball.owner !== vic) continue;
             const closing = Math.max(0, -rv);
             if (closing < 7 && hLen(hit.vel) < 13) continue;
+            // the hill-town crew are heavy on their wheels: only a full-speed hit knocks them loose
+            if (vic.perk === 'railrush' && closing < 10 && hLen(hit.vel) < 15) continue;
             tmp.set(nx * sgn, 0.3, nz * sgn).normalize();
             this.fumble(vic, tmp);
             vic.knock(this, tmp, 6);
@@ -795,11 +851,28 @@ export class Game implements GameCtx {
   private checkBlocks() {
     const b = this.ball;
     const shot = b.shot;
+    // a block leap also deflects passes thrown through it
+    if (b.pass && !b.owner) {
+      for (const s of this.skaters) {
+        if (!s.blocking || s.team === b.pass.from.team) continue;
+        tmp.set(s.pos.x, s.pos.y + 2.2, s.pos.z);
+        if (tmp.distanceTo(b.pos) < 1.0 || hDist(s.pos, b.pos) < 0.7 && b.pos.y < s.pos.y + 2.6 && b.pos.y > s.pos.y + 0.8) {
+          b.vel.set(rand(-3, 3), 2.5, rand(-3, 3));
+          b.pass = null;
+          s.blockHit = true;
+          this.style(s, 'DEFLECTED!', 120);
+          this.sfx('block', b.pos, 0.7);
+          if (s.isHuman) this.o.hud.call('DEFLECTED!');
+          return;
+        }
+      }
+    }
     if (!shot || !shot.blockable || shot.t > 0.5 || shot.dunk) return;
     for (const s of this.skaters) {
       if (s.team === shot.team || !s.airborne) continue;
-      tmp.set(s.pos.x, s.pos.y + 2.3, s.pos.z);
-      if (tmp.distanceTo(b.pos) < 0.85 && Math.random() < 0.5 + 0.3 * s.def.stats.defense) {
+      tmp.set(s.pos.x, s.pos.y + (s.blocking ? 2.5 : 2.3), s.pos.z);
+      if (tmp.distanceTo(b.pos) < (s.blocking ? 1.2 : 0.85) && Math.random() < (s.blocking ? 0.75 : 0.5) + 0.3 * s.def.stats.defense) {
+        s.blockHit = true;
         b.vel.set(rand(-4, 4), -2, rand(-4, 4)).addScaledVector(tmp2.set(Math.sin(s.facing), 0, Math.cos(s.facing)), 5);
         b.shot = null;
         b.funkGlow = 0;
