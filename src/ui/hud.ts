@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { COLORS } from '../config';
 import { SHOT_SWEET, SHOT_PERFECT_WIN } from '../game/skater';
 
@@ -24,6 +25,8 @@ export class HUD {
   private callout: HTMLElement;
   private lastA = -1; private lastB = -1;
   private board: HTMLElement;
+  private tagsA: HTMLElement; private tagsB: HTMLElement;
+  private powerEl: HTMLElement; private powerFill: HTMLElement; private powerName: HTMLElement;
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'hud hidden', parent);
@@ -33,6 +36,7 @@ export class HUD {
     el('div', 'tname', ta, COLORS.teamA.short);
     this.scoreA = el('div', 'tscore', ta, '0');
     this.possA = el('div', 'poss', ta, '●');
+    this.tagsA = el('div', 'tags tags-a', board);
     const mid = el('div', 'clockbox', board);
     this.clock = el('div', 'clock', mid, '3:00');
     this.shot = el('div', 'shotclock', mid, '20');
@@ -40,6 +44,7 @@ export class HUD {
     this.possB = el('div', 'poss', tb, '●');
     this.scoreB = el('div', 'tscore', tb, '0');
     el('div', 'tname', tb, COLORS.teamB.short);
+    this.tagsB = el('div', 'tags tags-b', board);
 
     const meters = el('div', 'meters', this.root);
     const bm = el('div', 'meter boost', meters);
@@ -58,6 +63,10 @@ export class HUD {
     sweet.style.height = `${(SHOT_PERFECT_WIN * 2) * 100 / 1.15}%`;
     this.meterFill = el('div', 'smfill', mt);
 
+    this.powerEl = el('div', 'power hidden', this.root);
+    this.powerName = el('div', 'pname', this.powerEl);
+    const pt = el('div', 'ptrack', this.powerEl);
+    this.powerFill = el('div', 'pfill', pt);
     this.tricks = el('div', 'tricks', this.root);
     this.comboEl = el('div', 'combo', this.root);
     this.announceEl = el('div', 'announce', this.root);
@@ -83,6 +92,19 @@ export class HUD {
     if (t === null) { this.shot.textContent = '--'; this.shot.classList.remove('low'); return; }
     this.shot.textContent = String(Math.max(0, Math.ceil(t)));
     this.shot.classList.toggle('low', t < 5);
+  }
+  setTags(a: number, b: number) {
+    const pips = (n: number) => Array.from({ length: 4 }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
+    this.tagsA.innerHTML = pips(a); this.tagsB.innerHTML = pips(b);
+    this.tagsA.classList.toggle('terr', a >= 3); this.tagsB.classList.toggle('terr', b >= 3);
+  }
+  /** show a power-up badge; `frac` (0..1) drives the timer bar */
+  power(type: string | null, color = 0xffffff, frac = 1) {
+    if (!type) { this.powerEl.classList.add('hidden'); return; }
+    this.powerEl.classList.remove('hidden');
+    if (this.powerName.textContent !== type) { this.powerName.textContent = type; this.bump(this.powerEl); }
+    this.powerEl.style.setProperty('--pc', '#' + new THREE.Color(color).getHexString());
+    this.powerFill.style.transform = `scaleX(${Math.max(0, Math.min(1, frac))})`;
   }
   setPossession(team: number) {
     this.possA.classList.toggle('on', team === 0);

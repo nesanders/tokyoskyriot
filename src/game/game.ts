@@ -15,6 +15,8 @@ import type { HUD } from '../ui/hud';
 import type { AudioEngine } from '../audio/engine';
 import type { Sequencer } from '../audio/sequencer';
 import { inked, toon } from '../render/toon';
+import type { InteractHooks, PowerType, TagSpot } from '../world/interactive';
+import { POWER_COLORS } from '../world/interactive';
 
 export type Mode = 'match' | 'freeskate';
 type State = 'intro' | 'play' | 'scored' | 'end';
@@ -62,6 +64,7 @@ export class Game implements GameCtx {
   /** 0..1 visual punch for post-processing on big moments */
   hype = 0;
   trailsEnabled = true;
+  private powerFlashT = 0;
   paused = false;
   /** let the AI drive the player's skater too (attract mode / testing) */
   autopilot = false;
@@ -98,6 +101,7 @@ export class Game implements GameCtx {
     this.carrierRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false }));
     sc.add(this.carrierRing);
 
+    this.arena.ambientInteractives = false;
     this.reset();
   }
 
@@ -111,6 +115,7 @@ export class Game implements GameCtx {
   }
 
   dispose() {
+    this.arena.ambientInteractives = true;
     const sc = this.o.scene;
     for (const s of this.skaters) sc.remove(s.model.root, s.shadow);
     for (const t of this.trails.values()) sc.remove(t.mesh);
@@ -130,6 +135,8 @@ export class Game implements GameCtx {
     this.shotClock = MATCH.shotClock;
     this.possTeam = -1;
     this.overtime = false;
+    this.arena.inter.reset();
+    this.o.hud.setTags(0, 0);
     this.camera.snapBehind(this.human);
     if (this.o.mode === 'freeskate') {
       this.state = 'play';
@@ -174,6 +181,7 @@ export class Game implements GameCtx {
     if (perfect) err = 0.02 + contest * 0.08 + d * 0.002;
     if (funk) err = 0;
     if (s.isHuman) err *= 0.92;
+    if (this.territory(s.team)) err *= 0.8;
     const target = hoop.rim.clone();
     // aim error: depth (along shot direction) and lateral
     tmp.subVectors(hoop.rim, from).setY(0).normalize();
@@ -206,6 +214,10 @@ export class Game implements GameCtx {
   pass(s: Skater, target: Skater | null) {
     const mates = this.skaters.filter((m) => m.team === s.team && m !== s && m.state !== 'stun');
     if (!mates.length) return;
+    // an airborne teammate near the rim is always the first look: alley-oop
+    const hoopA = this.attackHoop(s.team);
+    const oopMate = mates.find((m) => (m.state === 'air' || m.state === 'wall') && hDist(m.pos, hoopA.rim) < 9 && m.pos.y > 0.6);
+    if (oopMate && (!target || target === oopMate || s.isHuman)) target = oopMate;
     if (!target || target.team !== s.team) {
       let ax = s.intent.moveX, az = s.intent.moveZ;
       if (Math.hypot(ax, az) < 0.3) {
@@ -224,13 +236,16 @@ export class Game implements GameCtx {
     }
     const from = this.ball.pos.clone();
     const dist = from.distanceTo(target.pos);
-    const T = Math.max(0.22, dist / BALL.passSpeed);
+    const oop = target === oopMate;
+    const T = Math.max(0.22, dist / (BALL.passSpeed * (oop ? 1.15 : 1)));
     const aim = target.pos.clone().addScaledVector(target.vel, T * 0.9);
-    aim.y = Math.max(aim.y, this.world.groundAt(aim.x, aim.z)) + 1.25;
+    if (oop) aim.y = target.pos.y + target.vel.y * T - 0.5 * PHYS.gravity * T * T + 1.6;
+    else aim.y = Math.max(aim.y, this.world.groundAt(aim.x, aim.z)) + 1.25;
     const g = PHYS.ballGravity;
     const v = new THREE.Vector3((aim.x - from.x) / T, (aim.y - from.y + 0.5 * g * T * T) / T, (aim.z - from.z) / T);
     this.ball.release(v, from);
-    this.ball.pass = { from: s, to: target, t: 0 };
+    this.ball.pass = { from: s, to: target, t: 0, oop };
+    if (oop && (s.isHuman || target.isHuman)) this.o.hud.call('OOP!');
     s.shootT = -1;
     s.model.animator.trigger('pass');
     this.sfx('pass', s.pos);
@@ -244,11 +259,12 @@ export class Game implements GameCtx {
     if (b.owner && b.owner.team !== s.team && this.inboundProtect <= 0) {
       const c = b.owner;
       const d = hDist(c.pos, s.pos);
-      if (d > BALL.stealRange || Math.abs(c.pos.y - s.pos.y) > 1.6) return;
+      if (d > BALL.stealRange * (s.magnetT > 0 ? 1.4 : 1) || Math.abs(c.pos.y - s.pos.y) > 1.6) return;
       let p = 0.34 * s.def.stats.defense / c.def.stats.handling;
       if (c.shooting) p += 0.22;
       if (c.state === 'grind' || c.state === 'dunk') p *= 0.4;
       if (s.isHuman) p += 0.12;
+      if (s.magnetT > 0) p += 0.25;
       if (c.isHuman) p *= 0.75;
       // steals from behind are harder
       tmp.set(Math.sin(c.facing), 0, Math.cos(c.facing));
@@ -270,7 +286,8 @@ export class Game implements GameCtx {
     const funk = s.funk >= 1;
     if (funk) s.funk = 0;
     this.ball.release(new THREE.Vector3(0, -9, 0), tmp.copy(hoop.rim).setY(hoop.rim.y + 0.32));
-    this.ball.shot = { shooter: s, team: s.team, points: 2 + (funk ? 1 : 0), funk, dunk: true, t: 0, hoop, quality: 1, blockable: false };
+    const oopDunk = s.dunkName === 'ALLEY-OOP';
+    this.ball.shot = { shooter: s, team: s.team, points: (oopDunk ? 3 : 2) + (funk ? 1 : 0), funk, dunk: true, t: 0, hoop, quality: 1, blockable: false };
     this.ball.funkGlow = funk ? 1 : 0;
     this.ball.noPickup.set(s, 0.8);
     this.camera.shake(0.25, 0.3);
@@ -289,7 +306,7 @@ export class Game implements GameCtx {
       const hd = hDist(d.pos, s.pos);
       const reach = d.pos.y + (d.airborne ? 2.7 : 2.25);
       if (hd < 1.5 && reach > s.pos.y + 1.6) {
-        let p = 0.32 * d.def.stats.defense * (d.airborne ? 1.5 : 0.8) / s.def.stats.handling;
+        let p = 0.4 * d.def.stats.defense * (d.airborne ? 1.5 : 0.85) / s.def.stats.handling;
         if (d.isHuman) p += 0.15;
         if (s.funk >= 1) p = 0;
         if (Math.random() < p) {
@@ -385,6 +402,94 @@ export class Game implements GameCtx {
   }
 
   // ---------------------------------------------------------------------------
+
+  territory(team: number): boolean {
+    const c = this.arena.inter.tagCounts();
+    return c[team] >= 3;
+  }
+
+  private hooks: InteractHooks = {
+    canAct: () => this.state === 'play' && !this.paused,
+    boost: (s, at) => {
+      s.speedBurst(21);
+      this.particles.burst(at, 12, [new THREE.Color(0x1ee3ff), new THREE.Color(0xffd400)], 5, 0.5, 4);
+      this.sfx('trick', at);
+      if (s.isHuman) { s.addTrick(this, 'BOOST RING', 40); this.camera.shake(0.05, 0.15); }
+    },
+    launch: (s, at) => {
+      if (!s.launch(this, 12.8, 6.5)) return;
+      // pads by a hoop are tuned: if you're heading at the rim, the arc peaks right in front of it
+      const hoop = at.x > 0 ? this.arena.hoops[1] : this.arena.hoops[0];
+      tmp.set(hoop.rim.x + hoop.toCourt * 0.9 - s.pos.x, 0, hoop.rim.z - s.pos.z);
+      const d = tmp.length();
+      const hs = Math.hypot(s.vel.x, s.vel.z);
+      if (d > 0.5 && hs > 0.5 && (s.vel.x * tmp.x + s.vel.z * tmp.z) / (hs * d) > 0.35) {
+        const tApex = 12.8 / PHYS.gravity;
+        const sp = Math.min(d / tApex, 14);
+        s.vel.x = (tmp.x / d) * sp; s.vel.z = (tmp.z / d) * sp;
+        s.facing = Math.atan2(s.vel.x, s.vel.z);
+      }
+      this.particles.burst(at, 18, [new THREE.Color(0xff2e88), new THREE.Color(0xffffff)], 6, 0.6, 6);
+      this.o.audio?.fx('thump', 0.7, 1.8);
+      this.o.audio?.fx('whoosh', 0.6, 1.3);
+      if (s.isHuman) this.camera.shake(0.12, 0.2);
+    },
+    power: (s, type, at) => this.applyPower(s, type, at),
+    tag: (spot, s) => this.onTag(spot, s),
+    droneHit: (s, dir) => {
+      if (this.ball.owner === s) this.fumble(s, dir);
+      s.knock(this, dir, 7);
+      s.model.animator.trigger('bail');
+      this.sfx('check', s.pos);
+      if (s.isHuman) { this.o.hud.call('ZAPPED BY THE DRONE!'); this.camera.shake(0.2, 0.25); }
+    },
+  };
+
+  private applyPower(s: Skater, type: PowerType, at: THREE.Vector3) {
+    const col = new THREE.Color(POWER_COLORS[type]);
+    this.particles.burst(at, 30, [col, new THREE.Color(0xffffff)], 6, 0.9, 4);
+    this.o.audio?.fx('ding', 0.6, 1.4);
+    switch (type) {
+      case 'TURBO': s.turboT = 7; break;
+      case 'MAGNET': s.magnetT = 8; break;
+      case 'FUNK': s.funk = 1; s.boost = 1; break;
+      case 'QUAKE': {
+        this.camera.shake(0.35, 0.4);
+        this.o.audio?.fx('orch', 0.6, 0.6);
+        this.o.overlay.doFlash('#ff8a1a', 0.3);
+        for (const o of this.skaters) {
+          if (o.team === s.team || hDist(o.pos, s.pos) > 6.5 || o.state === 'dunk') continue;
+          tmp.set(o.pos.x - s.pos.x, 0.35, o.pos.z - s.pos.z).normalize();
+          if (this.ball.owner === o) this.fumble(o, tmp);
+          o.knock(this, tmp, 8);
+          o.model.animator.trigger('bail');
+        }
+        this.particles.burst(s.pos, 50, [col, new THREE.Color(0xffd400)], 10, 0.7, 2);
+        break;
+      }
+    }
+    if (s.isHuman) {
+      this.o.hud.call(`${type}!`);
+      this.o.hud.power(type, POWER_COLORS[type]);
+      this.powerFlashT = this.time;
+    } else if (s.team === 0) this.o.hud.call(`${s.name}: ${type}`);
+    this.arena.jumbo?.flash(`${s.name} ${type}!`);
+  }
+
+  private onTag(spot: TagSpot, s: Skater) {
+    s.addTrick(this, 'TAG!', 150);
+    this.o.audio?.fx('swish', 0.7, 0.8);
+    this.o.audio?.fx('scr4', 0.4, 1.2);
+    this.particles.burst(spot.pos, 25, [new THREE.Color(s.team === 0 ? COLORS.teamA.main : COLORS.teamB.main), new THREE.Color(0xffffff)], 5, 0.8, 3);
+    const [a, b] = this.arena.inter.tagCounts();
+    this.o.hud.setTags(a, b);
+    const terr = (s.team === 0 ? a : b) === 3;
+    if (terr) {
+      this.o.hud.announce('TERRITORY!', s.team === 0 ? COLORS.teamA.css : COLORS.teamB.css, `${s.team === 0 ? COLORS.teamA.short : COLORS.teamB.short} own the deck • shots + boost up`);
+      this.arena.jumbo?.flash(`${s.team === 0 ? COLORS.teamA.short : COLORS.teamB.short} TERRITORY`);
+    } else if (s.isHuman || s.team === 0) this.o.hud.call(`TAGGED ${spot.name}`);
+  }
+
   markOf(s: Skater): Skater | null { return this.marks.get(s) ?? null; }
 
   private assignMarks() {
@@ -494,6 +599,12 @@ export class Game implements GameCtx {
     // --- skaters
     for (const s of this.skaters) s.update(dt, this);
     this.collideSkaters();
+    this.arena.inter.update(dt, this.time, this.skaters, this.hooks);
+    // team buffs: territory (3+ tags) and a catch-up boost for the trailing side
+    for (const s of this.skaters) {
+      const behind = this.o.mode === 'match' ? this.score[1 - s.team] - this.score[s.team] : 0;
+      s.regenMul = 1 + (this.territory(s.team) ? 0.8 : 0) + (behind >= 5 ? 0.4 : 0);
+    }
 
     // --- ball
     const ball = this.ball;
@@ -579,6 +690,9 @@ export class Game implements GameCtx {
     hud.setShotClock(this.o.mode === 'match' && this.possTeam >= 0 && this.ball.owner ? this.shotClock : null);
     hud.setPossession(this.ball.owner ? this.ball.owner.team : -1);
     hud.setMeters(h.boost, h.funk);
+    if (h.turboT > 0) hud.power('TURBO', POWER_COLORS.TURBO, h.turboT / 7);
+    else if (h.magnetT > 0) hud.power('MAGNET', POWER_COLORS.MAGNET, h.magnetT / 8);
+    else if (!this.powerFlashT || this.time - this.powerFlashT > 1.2) hud.power(null);
     if (h.shooting) {
       h.model.root.updateMatrixWorld();
       tmp.copy(h.pos).setY(h.pos.y + 1.4).project(this.camera.cam);
@@ -593,7 +707,7 @@ export class Game implements GameCtx {
     for (let i = 0; i < ss.length; i++) {
       for (let j = i + 1; j < ss.length; j++) {
         const a = ss[i], c = ss[j];
-        if (a.state === 'dunk' || c.state === 'dunk' || a.state === 'grind' || c.state === 'grind') continue;
+        if (a.state === 'dunk' || c.state === 'dunk' || a.state === 'grind' || c.state === 'grind' || a.state === 'wall' || c.state === 'wall') continue;
         if (Math.abs(a.pos.y - c.pos.y) > 1.5) continue;
         const dx = c.pos.x - a.pos.x, dz = c.pos.z - a.pos.z;
         const d = Math.hypot(dx, dz);
@@ -661,7 +775,8 @@ export class Game implements GameCtx {
       const vert = b.pos.y - reachY;
       const hd = hDist(s.pos, b.pos);
       let r: number = BALL.pickupRadius;
-      if (b.pass) r = b.pass.to === s ? BALL.catchRadius : s.team !== b.pass.from.team ? 0.8 : 0.9;
+      if (b.pass) r = b.pass.to === s ? BALL.catchRadius * (b.pass.oop ? 1.35 : 1) : s.team !== b.pass.from.team ? 0.8 : 0.9;
+      if (s.magnetT > 0) r *= 1.6;
       if (hd < r && vert < 1.3 && vert > -1.5) {
         const d = hd + Math.abs(vert) * 0.5;
         if (d < bd) { bd = d; best = s; }
@@ -671,8 +786,16 @@ export class Game implements GameCtx {
       const intercepted = b.pass && b.pass.from.team !== best.team;
       if (b.pass || b.vel.lengthSq() > 30) best.model.animator.trigger('catch');
       const wasLoose = !b.pass && !b.shot;
+      const oopFrom = b.pass && b.pass.from.team === best.team && best !== b.pass.from ? b.pass.from : null;
       b.give(best);
       this.possessionChange(best.team);
+      // caught in the air by the rim: finish the alley-oop
+      if (oopFrom && (best.state === 'air' || best.state === 'wall') && best.canDunk(this, true) && this.state === 'play') {
+        best.startDunk(this, 'ALLEY-OOP');
+        this.style(oopFrom, 'OOP ASSIST', 250);
+        this.o.music?.stinger([{ s: 'woohoo' }], 1);
+        if (best.isHuman || oopFrom.isHuman) this.o.hud.call('ALLEY-OOP!');
+      }
       if (intercepted) {
         this.style(best, 'INTERCEPT!', 140);
         if (best.isHuman) this.o.hud.call('INTERCEPTED!');
@@ -691,7 +814,7 @@ export class Game implements GameCtx {
     let sub = '';
     if (shot && shot.hoop === hoop) {
       pts = shot.points;
-      if (shot.dunk) { label = shot.shooter.dunkName; sub = shot.funk ? 'FUNK JAM +1' : `${shot.shooter.name} • 2 PTS`; }
+      if (shot.dunk) { label = shot.shooter.dunkName === 'ALLEY-OOP' ? 'ALLEY-OOP!' : shot.shooter.dunkName; sub = `${shot.shooter.name} • ${pts} PTS${shot.funk ? ' • FUNK' : ''}`; }
       else if (shot.funk) { label = 'FUNK SHOT!'; sub = `${shot.shooter.name} • ${pts} PTS`; }
       else if (pts >= 3) { label = '3 POINTER!'; sub = shot.shooter.name; }
       else { label = shot.quality >= 0.99 ? 'SWISH!' : 'BUCKET!'; sub = shot.shooter.name; }

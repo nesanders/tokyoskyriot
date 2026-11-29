@@ -40,7 +40,7 @@ export class ChaseCamera {
     // auto-follow behind the direction of travel after a short delay without manual input
     if (this.manualT > 0.9) {
       let heading = hs > 1.5 ? Math.atan2(s.vel.x, s.vel.z) : this.yaw;
-      if (s.state === 'grind') heading = s.facing;
+      if (s.state === 'grind' || s.state === 'wall') heading = s.facing;
       if (s.state === 'air' && s.vertAir) heading = this.yaw; // don't swing wildly over vert airs
       const k = s.state === 'grind' ? 4 : hs > 6 ? 2.6 : 1.4;
       this.yaw = dampAngle(this.yaw, heading, k, dt);

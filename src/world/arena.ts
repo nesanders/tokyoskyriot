@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { World, Box, QuarterPipe, Kicker, Rail, Surface } from './collision';
+import { World, Box, QuarterPipe, Kicker, Rail, Surface, Funbox, WallPanel } from './collision';
+import { Interactives, BoostRing, LaunchPad, PowerSpawner, TagSpot, Drone } from './interactive';
 import { Batcher } from './batcher';
 import { Hoop } from './hoop';
 import { buildDressing, Jumbotron } from './dressing';
@@ -21,6 +22,9 @@ export interface Arena {
   courtHalfWid: number;
   spawns: [THREE.Vector3[], THREE.Vector3[]];
   jumbo?: Jumbotron;
+  inter: Interactives;
+  /** when no match is running the arena animates its interactive props itself */
+  ambientInteractives: boolean;
   setDetail(high: boolean): void;
   update(dt: number, t: number): void;
 }
@@ -260,6 +264,28 @@ export function buildRooftopArena(): Arena {
     [new THREE.Vector3(3.5, H + 0.6, 18.7), new THREE.Vector3(15.4, 0.95, 3.6), 'handA'],
     [new THREE.Vector3(-3.5, H + 0.6, -18.7), new THREE.Vector3(-15.4, 0.95, -3.6), 'handB'],
   ];
+  // centre-court octagon ring: chained segments you can grind all the way round
+  {
+    const n = 8, r = 3.45, y = 0.55;
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI * 2 + Math.PI / 8, a1 = ((i + 1) / n) * Math.PI * 2 + Math.PI / 8;
+      railDefs.push([new THREE.Vector3(Math.cos(a0) * r, y, Math.sin(a0) * r), new THREE.Vector3(Math.cos(a1) * r, y, Math.sin(a1) * r), `ring${i}`]);
+    }
+  }
+  // funboxes on the wings, each with a ledge rail along the top
+  const funMat = toon('#ff9de0', { bands: 3 });
+  const funTop = toon('#2a1a6e', { bands: 3 });
+  for (const [cx, cz] of [[-7, 9.4], [7, -9.4]]) {
+    const hx = 1.5, hz = 0.55, sl = 1.3, fh = 0.75;
+    world.add(new Funbox(cx, cz, hx, hz, sl, fh, 'funbox'));
+    const g = new THREE.BoxGeometry((hx + sl) * 2, fh, (hz + sl) * 2);
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) if (pos.getY(i) > 0) pos.setXYZ(i, Math.sign(pos.getX(i)) * hx, fh / 2, Math.sign(pos.getZ(i)) * hz);
+    g.computeVertexNormals();
+    B.add(g, funMat, new THREE.Matrix4().setPosition(cx, fh / 2, cz), 0.03);
+    B.box(hx * 2, 0.02, hz * 2, cx, fh + 0.01, cz, funTop);
+    railDefs.push([new THREE.Vector3(cx - hx + 0.15, fh + 0.18, cz), new THREE.Vector3(cx + hx - 0.15, fh + 0.18, cz), 'ledge']);
+  }
   for (const [a, b, name] of railDefs) {
     world.addRail(new Rail(a, b, name));
     B.add(cylinderBetween(a, b, 0.06), steel, undefined, 0.02);
@@ -273,6 +299,36 @@ export function buildRooftopArena(): Arena {
       B.add(cylinderBetween(new THREE.Vector3(p.x, g, p.z), new THREE.Vector3(p.x, p.y - 0.04, p.z), 0.045, 5), postMat, undefined, 0.015);
     }
   }
+
+  // ---- wall-ride billboards along both sidelines
+  const wallTexA = toTexture(graffitiPiece('WALL RIDE', 77, 1024, 512, 'tag'));
+  const wallTexB = toTexture(graffitiPiece('SKY RIOT', 78, 1024, 512, 'block'));
+  for (const sz of [-1, 1]) {
+    const wz = sz * 12.35, x0 = -3.6, x1 = 3.6, wh = 3.2, t = 0.12;
+    world.add(new Box(x0, x1, wz - t, wz + t, wh, 'wallboard'));
+    world.addWall(new WallPanel('x', wz, t, x0, x1, wh, 'board'));
+    B.box(x1 - x0, wh, t * 2, 0, wh / 2, wz, toon('#1c1240', { bands: 3 }), 0.04);
+    for (const face of [-1, 1]) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0 - 0.2, wh - 0.3), new THREE.MeshBasicMaterial({ map: face * sz < 0 ? wallTexA : wallTexB }));
+      m.position.set(0, wh / 2, wz + face * (t + 0.01));
+      if (face < 0) m.rotation.y = Math.PI;
+      group.add(m);
+    }
+    B.box(x1 - x0 + 0.3, 0.12, 0.34, 0, wh + 0.06, wz, toon('#ff2e88'), 0.02);
+  }
+
+  // ---- interactive objects
+  const inter = new Interactives();
+  for (const [x, z] of [[0, 9.4], [0, -9.4], [-15.5, -9.2], [15.5, 9.2]]) inter.add(inter.boosts, new BoostRing(new THREE.Vector3(x, 0, z)));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) inter.add(inter.pads, new LaunchPad(new THREE.Vector3(sx * 14, 0, sz * 6.6)));
+  [[0, 4.8], [0, -4.8], [-11.5, 9.8], [11.5, -9.8]].forEach(([x, z], i) => inter.add(inter.powers, new PowerSpawner(new THREE.Vector3(x, 0, z), 4 + i * 2)));
+  inter.add(inter.tags, new TagSpot('NORTH COPING', new THREE.Vector3(0, H + 0.55, 17.85), 500));
+  inter.add(inter.tags, new TagSpot('SOUTH COPING', new THREE.Vector3(0, H + 0.55, -17.85), 510));
+  inter.add(inter.tags, new TagSpot('WEST BOX', new THREE.Vector3(-7, 1.95, 9.4), 520));
+  inter.add(inter.tags, new TagSpot('EAST BOX', new THREE.Vector3(7, 1.95, -9.4), 530));
+  inter.add(inter.drones, new Drone(-21.7, -9, 9, 2.8));
+  inter.add(inter.drones, new Drone(21.7, -9, 9, 2.8));
+  group.add(inter.group);
 
   // ---- hoops
   const hoops: [Hoop, Hoop] = [new Hoop(0, -rimX, COLORS.teamB.main), new Hoop(1, rimX, COLORS.teamA.main)];
@@ -313,9 +369,12 @@ export function buildRooftopArena(): Arena {
   return {
     name: 'SHIBUYA SKYDECK',
     world, group, hoops, theme, courtHalfLen, courtHalfWid, spawns, jumbo: dressing.jumbo,
+    inter,
+    ambientInteractives: true,
     setDetail: (high) => dressing.setDetail(high),
     update(dt, t) {
       dressing.update(dt, t);
+      if (this.ambientInteractives) inter.update(dt, t, [], null);
       hoops[0].update(dt); hoops[1].update(dt);
       (sky.material as THREE.ShaderMaterial).uniforms.uTime.value = t;
       lanterns.rotation.y = Math.sin(t * 0.3) * 0.004;

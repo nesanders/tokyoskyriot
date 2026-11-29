@@ -37,7 +37,7 @@ export const BALL = {
   boardRestitution: 0.6,
   pickupRadius: 1.0,
   catchRadius: 1.25,
-  stealRange: 1.9,
+  stealRange: 2.2,
   passSpeed: 19,
 };
 

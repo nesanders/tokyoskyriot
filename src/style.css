@@ -158,3 +158,16 @@ table.ctrl td:first-child { color: var(--cya); }
   .combo { bottom: 200px; }
   .menu { padding: 0 16px; }
 }
+
+/* tag pips under the scoreboard */
+.tags { position: absolute; top: 100%; display: flex; gap: 4px; padding: 3px 6px; background: var(--ink); }
+.tags-a { left: 10px; } .tags-b { right: 10px; }
+.tags i { width: 10px; height: 10px; border: 2px solid #fffbe0; transform: rotate(45deg); opacity: .5; display: block; }
+.tags-a i.on { background: var(--yel); opacity: 1; } .tags-b i.on { background: var(--cya); opacity: 1; }
+.tags.terr { box-shadow: 0 0 10px var(--mag); }
+/* power-up badge */
+.power { position: absolute; left: 18px; bottom: 84px; transform: skewX(-14deg); background: var(--ink); border-left: 6px solid var(--pc, #fff); padding: 4px 10px; }
+.pname { font-family: var(--block); font-size: 16px; color: var(--pc, #fff); text-shadow: 0 0 8px var(--pc, #fff); }
+.ptrack { width: 120px; height: 6px; background: rgba(255,255,255,.15); margin-top: 3px; }
+.pfill { height: 100%; background: var(--pc, #fff); transform-origin: left; }
+@media (max-width: 700px) { .power { bottom: auto; top: 110px; left: 8px; } }

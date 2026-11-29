@@ -35,6 +35,18 @@ npm run preview    # serve the build
 A full FUNK meter makes your next shot or dunk a guaranteed **+1 Funk Shot**. Land spins cleanly,
 because bailing drops the ball. Rails and kickers feed straight into air dunks.
 
+## The deck (arena interaction)
+
+- **Launch pads** by each hoop: air dunks and alley-oop setups
+- **Alley-oops** (3 pts): pass to a teammate in the air near the rim; NPC teammates lob to you when you fly
+- **Wall-ride boards** on both sidelines: ride along them, then jump to kick off
+- **Rail ring** at centre court and **funbox ledges**: chained grinds that transfer between rails
+- **Boost rings**: instant speed bursts
+- **Power-ups**: TURBO, MAGNET, FUNK, QUAKE
+- **Tag spots** (4): hold 3 for TERRITORY (+shooting accuracy, faster boost/funk)
+- **Patrol drones** behind the baselines knock skaters down and make carriers drop the ball
+- Trailing by 5+ gives a catch-up recharge bonus
+
 ## Code map
 
 ```

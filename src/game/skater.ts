@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PHYS, HOOP, STYLE } from '../config';
 import { clamp, closestT, damp, dampAngle, hDist, hLen, wrapAngle } from '../core/math';
-import { Rail, QuarterPipe } from '../world/collision';
+import { Rail, QuarterPipe, WallPanel } from '../world/collision';
 import { CharacterModel, Look } from './character';
 import type { AnimInput, Grab, GrindStyle } from './anim';
 import { GameCtx, Intent, emptyIntent } from './types';
@@ -21,7 +21,7 @@ export interface SkaterDef {
   name: string; look: Look; stats: SkaterStats; role: Role;
 }
 
-export type SkaterState = 'skate' | 'air' | 'grind' | 'dunk' | 'hang' | 'stun';
+export type SkaterState = 'skate' | 'air' | 'grind' | 'wall' | 'dunk' | 'hang' | 'stun';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const tmp = new THREE.Vector3();
@@ -97,6 +97,17 @@ export class Skater {
   grab: Grab = 'mute';
   grindStyle: GrindStyle = 'frontside';
   grindSide = 1;
+  // wall ride
+  wall: WallPanel | null = null;
+  wallSide = 1;
+  wallCd = 0;
+  wallTime = 0;
+  // power-ups + team buffs
+  turboT = 0;
+  magnetT = 0;
+  /** multiplier on boost regen and style gains (territory, catch-up) */
+  regenMul = 1;
+  padCd = 0;
   private prevYaw = 0;
   boosting = false;
   wantBall = 0;
@@ -113,7 +124,7 @@ export class Skater {
   get name() { return this.def.name; }
   hasBall(ctx: GameCtx) { return ctx.ball.owner === this; }
   get shooting() { return this.shootT >= 0; }
-  get airborne() { return this.state === 'air' || this.state === 'dunk' || this.state === 'hang'; }
+  get airborne() { return this.state === 'air' || this.state === 'dunk' || this.state === 'hang' || this.state === 'wall'; }
 
   spawn(p: THREE.Vector3, facing: number) {
     this.pos.copy(p);
@@ -131,7 +142,8 @@ export class Skater {
   update(dt: number, ctx: GameCtx) {
     const it = this.intent;
     const w = ctx.world;
-    this.stealCd -= dt; this.catchCd -= dt; this.railCd -= dt; this.wallBonk -= dt;
+    this.stealCd -= dt; this.catchCd -= dt; this.railCd -= dt; this.wallBonk -= dt; this.wallCd -= dt; this.padCd -= dt;
+    this.turboT -= dt; this.magnetT -= dt;
     this.jumpBuffer = it.jumpPressed ? 0.12 : this.jumpBuffer - dt;
     this.wantBall -= dt;
     const act = ctx.canAct();
@@ -178,12 +190,14 @@ export class Skater {
       case 'dunk': this.updateDunk(dt, ctx); break;
       case 'hang': this.updateHang(dt, ctx); break;
       case 'grind': this.updateGrind(dt, ctx); break;
+      case 'wall': this.updateWall(dt, ctx); break;
       default: this.updateFree(dt, ctx);
     }
 
     // ---- meters
-    if (this.boosting) this.boost = Math.max(0, this.boost - PHYS.boostDrain * dt);
-    else this.boost = Math.min(1, this.boost + PHYS.boostRegen * dt);
+    if (this.turboT > 0) this.boost = 1;
+    else if (this.boosting) this.boost = Math.max(0, this.boost - PHYS.boostDrain * dt);
+    else this.boost = Math.min(1, this.boost + PHYS.boostRegen * this.regenMul * dt);
 
     // ---- combo banking
     const c = this.combo;
@@ -217,7 +231,7 @@ export class Skater {
       const steep = this.normal.y < 0.82;
       const hs = hLen(this.vel);
       if (!steep) {
-        const maxS = (this.boosting ? PHYS.boostSpeed : PHYS.maxSpeed * Math.max(0.35, mag)) * st.speed * (this.hasBall(ctx) ? 0.94 : 1);
+        const maxS = (this.boosting ? PHYS.boostSpeed : PHYS.maxSpeed * Math.max(0.35, mag)) * st.speed * (this.hasBall(ctx) ? 0.94 : 1) * (this.turboT > 0 ? 1.15 : 1);
         let speed = hs;
         let yaw = hs > 0.6 ? Math.atan2(this.vel.x, this.vel.z) : this.facing;
         if (mag > 0.1) {
@@ -290,6 +304,7 @@ export class Skater {
 
     // rail magnetism + catch
     if (!this.grounded && this.state === 'air' && !this.shooting) this.railAssist(dt, w, ctx);
+    if (!this.grounded && this.state === 'air' && !this.shooting && this.wallCd <= 0) this.tryWallRide(ctx);
   }
 
   private step(h: number, ctx: GameCtx) {
@@ -503,7 +518,21 @@ export class Skater {
       ctx.sparks(this.pos, tmp2, 1);
     }
 
-    const off = this.railS < 0 || this.railS > r.len;
+    let off = this.railS < 0 || this.railS > r.len;
+    if (off && !(canControl && this.jumpBuffer > 0)) {
+      // chained rails: carry straight on to a rail that starts where this one ends
+      const endP = this.railS < 0 ? r.a : r.b;
+      const next = ctx.world.railAt(endP, r);
+      if (next) {
+        const over = this.railS < 0 ? -this.railS : this.railS - r.len;
+        this.rail = next.rail;
+        this.railSign = next.atStart ? 1 : -1;
+        this.railS = next.atStart ? over : next.rail.len - over;
+        if (Math.random() < 0.08) this.addTrick(ctx, 'TRANSFER', 30);
+        return;
+      }
+    }
+    off = this.railS < 0 || this.railS > (this.rail?.len ?? 0);
     if ((canControl && this.jumpBuffer > 0) || off) {
       this.jumpBuffer = 0;
       this.rail = null;
@@ -527,20 +556,108 @@ export class Skater {
 
   // ---- shooting / dunking --------------------------------------------------
 
-  canDunk(ctx: GameCtx): boolean {
+
+  // ---- wall ride -------------------------------------------------------------
+
+  private tryWallRide(ctx: GameCtx) {
+    for (const w of ctx.world.walls) {
+      const along = w.along(this.pos), across = w.across(this.pos);
+      if (along < w.a0 + 0.4 || along > w.a1 - 0.4) continue;
+      if (this.pos.y < 0.35 || this.pos.y > w.h - 0.4) continue;
+      const side = Math.sign(across - w.c) || 1;
+      const gap = Math.abs(across - w.c) - w.t;
+      const vAlong = w.axis === 'x' ? this.vel.x : this.vel.z;
+      const vInto = (w.axis === 'x' ? this.vel.z : this.vel.x) * -side;
+      if (gap < 0.95 && Math.abs(vAlong) > 4.5 && vInto > -2) {
+        this.state = 'wall';
+        this.wall = w;
+        this.wallSide = side;
+        this.wallTime = 0;
+        if (w.axis === 'x') this.vel.z = 0; else this.vel.x = 0;
+        this.vel.y = Math.max(this.vel.y, 1.2);
+        this.spin = this.spinTarget = 0;
+        this.model.animator.trigger('grindOn');
+        ctx.sfx('grindStart', this.pos);
+        return;
+      }
+    }
+  }
+
+  private updateWall(dt: number, ctx: GameCtx) {
+    const w = this.wall!;
+    const it = this.intent;
+    this.wallTime += dt;
+    this.vel.y -= PHYS.gravity * 0.32 * dt; // slow slide down the board
+    const k = w.axis === 'x' ? 'x' : 'z';
+    this.vel[k] *= 1 - 0.15 * dt;
+    if (this.intent.boost && this.boost > 0.02) { this.vel[k] += Math.sign(this.vel[k]) * 6 * dt; this.boosting = true; } else this.boosting = false;
+    this.pos.x += this.vel.x * dt; this.pos.y += this.vel.y * dt; this.pos.z += this.vel.z * dt;
+    const face = w.c + this.wallSide * (w.t + 0.38);
+    if (w.axis === 'x') this.pos.z = face; else this.pos.x = face;
+    this.facing = Math.atan2(this.vel.x, this.vel.z);
+    this.addContinuous(ctx, 'WALL', STYLE.grindPerSec * 1.3 * dt);
+    if (Math.random() < 0.5) { tmp2.set(0, 0.5, 0); ctx.sparks(this.pos, tmp2, 1); }
+    const along = w.along(this.pos);
+    const end = along < w.a0 + 0.2 || along > w.a1 - 0.2 || this.pos.y < 0.3 || this.pos.y > w.h + 0.5;
+    const jump = ctx.canAct() && this.jumpBuffer > 0;
+    if (end || jump || this.wallTime > 2.4) {
+      this.jumpBuffer = 0;
+      this.state = 'air';
+      this.wall = null;
+      this.wallCd = 0.6;
+      if (jump) {
+        // kick off the wall, steered by the stick
+        const off = 6.5 + Math.max(0, (w.axis === 'x' ? it.moveZ : it.moveX) * this.wallSide) * 3;
+        if (w.axis === 'x') this.vel.z = this.wallSide * off; else this.vel.x = this.wallSide * off;
+        this.vel.y = PHYS.jumpSpeed * 0.95;
+        this.model.animator.trigger('jump');
+        ctx.sfx('jump', this.pos);
+        this.addTrick(ctx, 'WALL KICK', 80 + Math.round(this.wallTime * 60));
+      } else this.addTrick(ctx, 'WALL RIDE', Math.round(this.wallTime * 70));
+    }
+  }
+
+  /** launch pad */
+  launch(ctx: GameCtx, vy: number, minHoriz: number) {
+    if (this.state === 'dunk' || this.state === 'hang' || this.state === 'grind' || this.state === 'wall') return false;
+    const hs = hLen(this.vel);
+    if (hs < minHoriz) {
+      const fx = hs > 0.5 ? this.vel.x / hs : Math.sin(this.facing), fz = hs > 0.5 ? this.vel.z / hs : Math.cos(this.facing);
+      this.vel.x = fx * minHoriz; this.vel.z = fz * minHoriz;
+    }
+    this.vel.y = vy;
+    if (this.grounded) this.leaveGround(ctx, false);
+    this.state = this.stun > 0 ? 'stun' : 'air';
+    this.grounded = false;
+    this.airTricks.push('LAUNCH');
+    this.model.animator.trigger('jump');
+    return true;
+  }
+
+  /** boost ring: instant burst of speed in the current heading */
+  speedBurst(speed: number) {
+    const hs = hLen(this.vel);
+    const fx = hs > 0.5 ? this.vel.x / hs : Math.sin(this.facing), fz = hs > 0.5 ? this.vel.z / hs : Math.cos(this.facing);
+    const sp = Math.max(hs, speed);
+    this.vel.x = fx * sp; this.vel.z = fz * sp;
+    this.boost = Math.min(1, this.boost + 0.2);
+  }
+
+  canDunk(ctx: GameCtx, oop = false): boolean {
     const hoop = ctx.attackHoop(this.team);
     const d = hDist(this.pos, hoop.rim);
     // must be on the court side of the board
     if ((this.pos.x - hoop.boardX) * hoop.toCourt < 0.2) return false;
     if (this.state === 'skate') return d < HOOP.dunkRangeGround * (0.9 + 0.2 * this.def.stats.tricks) && hLen(this.vel) > 4.5;
-    if (this.state === 'air' || this.state === 'grind') return d < HOOP.dunkRangeAir && this.pos.y > 0.4;
+    if (this.state === 'air' || this.state === 'grind' || this.state === 'wall') return d < HOOP.dunkRangeAir + (oop ? 1.6 : 0) && this.pos.y > 0.4;
     return false;
   }
 
-  private startDunk(ctx: GameCtx) {
+  startDunk(ctx: GameCtx, name?: string) {
     const hoop = ctx.attackHoop(this.team);
     this.state = 'dunk';
     const fromRail = !!this.rail;
+    this.wall = null;
     const wasAir = !this.grounded;
     this.rail = null;
     this.grounded = false;
@@ -554,7 +671,7 @@ export class Skater {
     this.dunkT = 0;
     this.dunkContested = false;
     const spinny = this.spinTarget !== this.spin;
-    this.dunkName = fromRail ? 'RAIL JAM' : spinny ? '360 JAM' : wasAir ? (this.vertAir ? 'SKY SLAM' : 'TOMAHAWK') : Math.random() < 0.5 ? 'WINDMILL' : 'POWER DUNK';
+    this.dunkName = name ? name : fromRail ? 'RAIL JAM' : spinny ? '360 JAM' : wasAir ? (this.vertAir ? 'SKY SLAM' : 'TOMAHAWK') : Math.random() < 0.5 ? 'WINDMILL' : 'POWER DUNK';
     this.spin = 0;
     this.spinTarget = this.dunkName === '360 JAM' || this.dunkName === 'WINDMILL' ? Math.PI * 2 : 0;
     ctx.sfx('dunkStart', this.pos);
@@ -627,8 +744,8 @@ export class Skater {
     if (!c.active) return;
     const mult = 1 + Math.max(0, c.names.length - 1) * 0.5;
     const total = Math.round(c.points * mult);
-    this.boost = Math.min(1, this.boost + total * STYLE.boostPerPoint);
-    this.funk = Math.min(1, this.funk + total * STYLE.funkPerPoint);
+    this.boost = Math.min(1, this.boost + total * STYLE.boostPerPoint * this.regenMul);
+    this.funk = Math.min(1, this.funk + total * STYLE.funkPerPoint * this.regenMul);
     ctx.comboBanked(this, total, c.names.slice());
     c.active = false; c.names = []; c.points = 0; c.timer = 0;
   }
@@ -672,6 +789,11 @@ export class Skater {
     a.grab = this.grab;
     a.grindStyle = this.grindStyle;
     a.grindSide = this.grindSide;
+    if (this.state === 'wall' && this.wall) {
+      // which side of the skater the board is on decides the roll direction
+      const wx = this.wall.axis === 'x' ? 0 : -this.wallSide, wz = this.wall.axis === 'x' ? -this.wallSide : 0;
+      a.grindSide = wx * Math.cos(this.facing) - wz * Math.sin(this.facing) > 0 ? 1 : -1;
+    }
     a.dunkName = this.dunkName;
     a.dunkU = this.state === 'dunk' ? clamp(this.dunkT / this.dunkDur, 0, 1) : 1;
     a.hangT = this.hangT;

@@ -87,14 +87,35 @@ export class Rail {
   }
 }
 
+/** Vertical board you can wall-ride along. Runs along `axis`, its face plane is at `c` ± t. */
+export class WallPanel {
+  constructor(public axis: 'x' | 'z', public c: number, public t: number, public a0: number, public a1: number, public h: number, public name = 'wall') {}
+  /** along-axis coordinate */
+  along(p: THREE.Vector3) { return this.axis === 'x' ? p.x : p.z; }
+  /** across coordinate (perpendicular to the board) */
+  across(p: THREE.Vector3) { return this.axis === 'x' ? p.z : p.x; }
+}
+
 export class World {
   surfaces: Surface[] = [];
   rails: Rail[] = [];
+  walls: WallPanel[] = [];
   /** Hard outer bounds: beyond these the ground is a tall wall. */
   constructor(public minX: number, public maxX: number, public minZ: number, public maxZ: number) {}
 
   add<T extends Surface>(s: T): T { this.surfaces.push(s); return s; }
   addRail(r: Rail) { this.rails.push(r); return r; }
+  addWall(w: WallPanel) { this.walls.push(w); return w; }
+
+  /** A rail whose end touches point p (for chained grinds), other than `not`. */
+  railAt(p: THREE.Vector3, not: Rail | null, eps = 0.35): { rail: Rail; atStart: boolean } | null {
+    for (const r of this.rails) {
+      if (r === not) continue;
+      if (r.a.distanceTo(p) < eps) return { rail: r, atStart: true };
+      if (r.b.distanceTo(p) < eps) return { rail: r, atStart: false };
+    }
+    return null;
+  }
 
   groundAt(x: number, z: number): number {
     if (x < this.minX || x > this.maxX || z < this.minZ || z > this.maxZ) return 40;

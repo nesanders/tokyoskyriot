@@ -36,7 +36,7 @@ export class Ball {
   lastOwner: Skater | null = null;
   lastTeam = -1;
   shot: ShotInfo | null = null;
-  pass: { from: Skater; to: Skater | null; t: number } | null = null;
+  pass: { from: Skater; to: Skater | null; t: number; oop?: boolean } | null = null;
   noPickup = new Map<Skater, number>();
   mesh: THREE.Mesh;
   trail: THREE.Mesh;

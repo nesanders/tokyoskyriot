@@ -25,6 +25,11 @@ export class AIBrain {
   private plan: Plan = 'none';
   private planT = 0;
   private cutT = rand(2, 5);
+  private oopPhase = 0; // 0 none, 1 line up behind a launch pad, 2 charge over it
+  private oopT = 0;
+  private oopPad = new THREE.Vector3();
+  private sideQuestT = rand(4, 9);
+  private padPlan = false;
   private kicker: Kicker | null = null;
   private pressShoot = false;
   private pressPass: Skater | null = null;
@@ -59,6 +64,13 @@ export class AIBrain {
       this.trickT -= dt;
       if (this.trickT <= 0 && Math.random() < 0.5 * this.skill) { it.trickPressed = true; this.trickT = 1; }
     }
+    // don't get stuck riding rails (the centre ring loops forever): hop off when it leads away
+    if (s.state === 'grind' && s.rail && s.grindTime > 0.5) {
+      const dx = this.target.x - s.pos.x, dz = this.target.z - s.pos.z;
+      const dl = Math.hypot(dx, dz) || 1;
+      const along = (s.vel.x * dx + s.vel.z * dz) / dl / Math.max(1, Math.hypot(s.vel.x, s.vel.z));
+      if (along < 0.2 || s.grindTime > 2.5) { it.jumpPressed = true; it.jump = true; }
+    }
     // in-air dunk from kickers/rails
     if (s.hasBall(g) && (s.state === 'air' || s.state === 'grind') && s.canDunk(g) && Math.random() < 0.25) it.shootPressed = true;
 
@@ -87,6 +99,22 @@ export class AIBrain {
         }
       }
     }
+    // stay off the launch pads unless we mean it
+    if (this.oopPhase !== 2 && !this.padPlan) {
+      for (const pd of g.arena.inter.pads) {
+        const dx2 = s.pos.x - pd.pos.x, dz2 = s.pos.z - pd.pos.z;
+        const dd = Math.hypot(dx2, dz2);
+        if (dd < 2.6 && dd > 0.01 && hDist(this.target, pd.pos) > 1.5) { const k = (2.6 - dd) / 2.6 * 1.4; mx += (dx2 / dd) * k; mz += (dz2 / dd) * k; }
+      }
+    }
+    // keep clear of patrol drones
+    for (const d of g.arena.inter.drones) {
+      const dx2 = s.pos.x - d.pos.x, dz2 = s.pos.z - d.pos.z;
+      const dd = Math.hypot(dx2, dz2);
+      if (dd < 4.2 && dd > 0.01) { const k = (4.2 - dd) / 4.2 * 2.0; mx += (dx2 / dd) * k; mz += (dz2 / dd) * k; }
+    }
+    const ml = Math.hypot(mx, mz);
+    if (ml > 1) { mx /= ml; mz /= ml; }
     if (this.hesitation > 0) { this.hesitation -= dt; mx *= 0.2; mz *= 0.2; }
     it.moveX = mx; it.moveZ = mz;
     it.boost = this.boost && d > 4;
@@ -122,6 +150,18 @@ export class AIBrain {
     const sk = s.def.stats;
     if (s.shooting || s.state === 'dunk') return;
 
+    // a teammate is flying at the rim: throw the lob
+    const flyer = g.skaters.find((m) => {
+      if (m.team !== s.team || m === s || (m.state !== 'air' && m.state !== 'wall') || m.pos.y < 0.8) return false;
+      // where they'll be when the lob arrives: must be in front of the board and close to the rim
+      tmp.copy(m.pos).addScaledVector(m.vel, 0.45);
+      return (tmp.x - hoop.boardX) * hoop.toCourt > 0.4 && hDist(tmp, hoop.rim) < 6.5;
+    });
+    if (flyer && Math.random() < (flyer.isHuman ? 0.9 : 0.75)) { this.pressPass = flyer; return; }
+    // grab a nearby power-up if nobody is on us
+    const pw = g.arena.inter.powers.find((p) => p.type && hDist(p.pos, s.pos) < 4.5);
+    if (pw && nearest > 2.5) { this.target.copy(pw.pos); this.arrive = 0.2; this.boost = false; return; }
+
     // human teammate asked for the ball
     const caller = g.callRequest;
     if (caller && caller.team === s.team && caller !== s && g.time - g.callTime < 1.2 && Math.random() < 0.85) {
@@ -135,12 +175,14 @@ export class AIBrain {
     const rimGuarded = defenders.some((o) => hDist(o.pos, hoop.rim) < 2.6 && o.state !== 'stun');
     if (s.canDunk(g) && ((!inFront && !rimGuarded) || (s.def.role === 'bruiser' && Math.random() < 0.4) || Math.random() < 0.12)) { this.pressShoot = true; return; }
 
+    // snipers love an open three
+    if (s.def.role === 'sniper' && d > HOOP.threePointRadius && d < 9.8 && nearest > 2.0 && s.grounded && Math.random() < 0.7) { this.shoot(d, nearest); return; }
     // open shot?
-    const range = s.def.role === 'sniper' ? 9.8 : s.def.role === 'flash' ? 8 : 5.5;
-    const openNeed = s.def.role === 'sniper' ? 1.9 : 2.3;
-    if (d < range && d > 2.5 && nearest > openNeed && s.grounded && this.planT > 0.4 && Math.random() < 0.6 * sk.shooting) { this.shoot(d, nearest); return; }
+    const range = s.def.role === 'sniper' ? 9.8 : s.def.role === 'flash' ? 8.5 : 6.5;
+    const openNeed = s.def.role === 'sniper' ? 1.7 : 2.0;
+    if (d < range && d > 2.5 && nearest > openNeed && s.grounded && this.planT > 0.3 && Math.random() < 0.75 * sk.shooting) { this.shoot(d, nearest); return; }
     // contested pull-up when the lane is clogged near the rim
-    if ((inFront || rimGuarded) && d < 6.5 && d > 2.2 && s.grounded && Math.random() < 0.2) { this.shoot(d, nearest); return; }
+    if ((inFront || rimGuarded) && d < 7 && d > 2.2 && s.grounded && Math.random() < 0.35) { this.shoot(d, nearest); return; }
 
     // pass if pressured and someone is open
     if ((nearest < 1.9 || (inFront && d > 6)) && Math.random() < 0.45) {
@@ -185,6 +227,16 @@ export class AIBrain {
       return;
     }
 
+    // flash players sometimes ride a launch pad into an air dunk
+    this.padPlan = false;
+    if (s.def.role === 'flash' || s.def.role === 'bruiser') {
+      const pad = g.arena.inter.pads.find((pd) => Math.abs(pd.pos.x - hoop.rim.x) < 6 && hDist(pd.pos, s.pos) < 7 && hDist(pd.pos, s.pos) > 1.5);
+      if (pad && (this.spotSeed + Math.floor(g.time / 8) * 0.37) % 1 < 0.2) {
+        tmp.subVectors(pad.pos, s.pos).setY(0).normalize();
+        tmp2.subVectors(hoop.rim, s.pos).setY(0).normalize();
+        if (tmp.dot(tmp2) > 0.5) { this.padPlan = true; this.target.copy(pad.pos).addScaledVector(tmp, 3).setY(0); this.arrive = 0.2; this.boost = true; return; }
+      }
+    }
     // drive toward the hoop, weaving away from defenders
     this.target.copy(hoop.rim).setY(0);
     this.target.x += hoop.toCourt * 1.2;
@@ -235,6 +287,41 @@ export class AIBrain {
     const carrierProgress = (carrier.pos.x - hoop.rim.x) * t;
     if (carrierProgress > 22) this.boost = true;
     this.arrive = 2;
+    // alley-oop run: line up behind a launch pad by the rim and charge over it
+    this.oopT -= 0.15;
+    if (this.oopPhase === 0 && s.def.role !== 'sniper' && Math.random() < 0.05 * this.skill && hDist(carrier.pos, hoop.rim) > 6) {
+      const pads = g.arena.inter.pads.filter((p) => Math.abs(p.pos.x - hoop.rim.x) < 6);
+      if (pads.length) {
+        const pad = pads.reduce((a, b) => (hDist(a.pos, s.pos) < hDist(b.pos, s.pos) ? a : b));
+        this.oopPad.copy(pad.pos);
+        this.oopPhase = 1;
+        this.oopT = 6;
+      }
+    }
+    if (this.oopPhase > 0) {
+      if (this.oopT <= 0 || !s.grounded && this.oopPhase === 2) { this.oopPhase = 0; }
+      else {
+        tmp.subVectors(this.oopPad, hoop.rim).setY(0).normalize();
+        const lineUp = tmp2.copy(this.oopPad).addScaledVector(tmp, 4.5);
+        if (this.oopPhase === 1) {
+          this.target.copy(lineUp).setY(0); this.arrive = 1;
+          if (hDist(s.pos, lineUp) < 1.6) this.oopPhase = 2;
+        } else {
+          this.target.copy(hoop.rim).setY(0); this.arrive = 0.2; this.boost = true;
+        }
+        return;
+      }
+    }
+    // side quests: tag a nearby spot we don't own, or snag a power-up
+    this.sideQuestT -= 0.15;
+    if (this.sideQuestT < 0) {
+      const tag = g.arena.inter.tags.find((tg) => tg.owner !== s.team && tg.pos.y < 2.5 && hDist(tg.pos, s.pos) < 11);
+      const pw = g.arena.inter.powers.find((p) => p.type && hDist(p.pos, s.pos) < 9);
+      const goal = pw ? pw.pos : tag ? tag.pos : null;
+      if (goal) { this.target.copy(goal).setY(0); this.arrive = 0.2; this.boost = true; }
+      if (!goal || hDist(s.pos, goal) < 0.8 || this.sideQuestT < -3) this.sideQuestT = rand(5, 10);
+      else return;
+    }
     // incoming pass: go meet the ball
     if (g.ball.pass && g.ball.pass.to === s) this.target.copy(g.ball.pos).setY(0);
   }
@@ -258,8 +345,8 @@ export class AIBrain {
     this.arrive = 0.8;
     const dm = hDist(s.pos, mark.pos);
     if (markHas) {
-      this.boost = dm > 5;
-      if (dm < 1.8 && Math.random() < 0.28 * s.def.stats.defense * (0.6 + this.skill * 0.5)) this.pressSteal = true;
+      this.boost = dm > 3;
+      if (dm < 2.1 && Math.random() < 0.4 * s.def.stats.defense * (0.6 + this.skill * 0.5)) this.pressSteal = true;
       // body check: bruisers love it
       if (s.def.role === 'bruiser' && dm < 3.5 && s.boost > 0.3 && Math.random() < 0.15) { this.target.copy(mark.pos); this.boost = true; this.arrive = 0.2; }
       // contest shots
@@ -276,6 +363,15 @@ export class AIBrain {
     if (carrier.state === 'dunk' && dc < 3.2) {
       this.target.copy(carrier.pos).setY(0);
       if (s.grounded) this.pressJump = true;
+    }
+    // rim protector: the defender furthest from the ball parks under the rim when the ball is coming
+    const team = g.skaters.filter((o) => o.team === s.team && !o.isHuman && o.state !== 'stun');
+    const far = team.reduce((a, b) => (hDist(a.pos, g.ball.pos) > hDist(b.pos, g.ball.pos) ? a : b), team[0]);
+    if (far === s && !markHas && hDist(carrier.pos, hoop.rim) < 12 && team.length > 1) {
+      this.target.copy(hoop.rim).setY(0);
+      this.target.x += hoop.toCourt * 1.6;
+      this.arrive = 0.6;
+      if (carrier.state === 'dunk' || (carrier.airborne && hDist(carrier.pos, hoop.rim) < 5)) this.pressJump = s.grounded;
     }
     // help defence: the closest non-marking defender steps in front of a driving carrier
     if (!markHas && carrierNearRim && dc < 4 && Math.random() < 0.5) {

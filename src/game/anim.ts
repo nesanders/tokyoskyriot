@@ -19,7 +19,7 @@ export type GrindStyle = 'frontside' | 'soul' | 'royale';
 export type Grab = 'mute' | 'indy' | 'tail' | 'superman';
 
 export interface AnimInput {
-  state: 'skate' | 'air' | 'grind' | 'dunk' | 'hang' | 'stun';
+  state: 'skate' | 'air' | 'grind' | 'wall' | 'dunk' | 'hang' | 'stun';
   speed: number;
   push: number; // 0..1 how hard the skater is stroking
   boost: boolean;
@@ -158,6 +158,7 @@ export class Animator {
     if (a.state === 'skate') this.locomotion(dt, a, speedK, beat, beatPh);
     else if (a.state === 'air') this.air(a);
     else if (a.state === 'grind') this.grind(a);
+    else if (a.state === 'wall') this.wallRide(a);
     else if (a.state === 'dunk' || a.state === 'hang') this.dunk(a);
     else this.stun();
 
@@ -173,7 +174,7 @@ export class Animator {
     // feet: keep soles parallel to the floor in skate, follow the leg otherwise
     for (const [leg, shin, foot] of [['legL', 'shinL', 'footL'], ['legR', 'shinR', 'footR']] as const) {
       const lx = this.tgt[leg][0] + this.tgt[shin][0];
-      if (a.state === 'skate' || a.state === 'grind') this.add(foot, -lx, 0, -this.tgt[leg][2] * 0.85);
+      if (a.state === 'skate' || a.state === 'grind' || a.state === 'wall') this.add(foot, -lx, 0, -this.tgt[leg][2] * 0.85);
       else this.add(foot, -lx * 0.5 + 0.25, 0, -this.tgt[leg][2] * 0.5);
     }
 
@@ -353,6 +354,20 @@ export class Animator {
     // settle onto the rail
     const on = this.since('grindOn');
     if (on < 0.25) this.hipT[1] -= (1 - on / 0.25) * 0.12;
+  }
+
+  private wallRide(a: AnimInput) {
+    // wheels on the board, body leaning out, wall-side hand trailing along it
+    const side = a.grindSide;
+    const w = Math.sin(this.t * 6) * 0.08;
+    this.set('body', 0, 0, side * 0.95);
+    this.set('torso', 0.45, 0, -side * 0.35 + w);
+    this.set('legL', -0.55, 0, 0.18); this.set('legR', -0.25, 0, -0.18);
+    this.set('shinL', 1.1, 0, 0); this.set('shinR', 0.9, 0, 0);
+    if (side > 0) { this.set('armL', -0.3, 0, 0.5); this.set('armR', -1.2, 0, -1.3 + w); }
+    else { this.set('armR', -0.3, 0, -0.5); this.set('armL', -1.2, 0, 1.3 + w); }
+    this.set('foreL', -0.3, 0, 0); this.set('foreR', -0.3, 0, 0);
+    this.hipT[1] = -0.15;
   }
 
   private dunk(a: AnimInput) {
