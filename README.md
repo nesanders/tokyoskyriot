@@ -1,11 +1,12 @@
-# OLLIE-OOP — Tokyo Funk League
+# TOKYO SKY RIOT — Street Hoops on Wheels
 
 A browser-based, single-player 3D arcade basketball game on inline skates. It's cel-shaded,
 graffiti-soaked and has an electro-funk soundtrack. You play 3v3 with NPC teammates and opponents
 in skatepark arenas built from quarter pipes, rails and kickers.
 
-Everything is generated in code at boot: models, textures, graffiti, the sample bank and the music.
-There are no external asset files.
+Models, textures, graffiti and the synth instruments are generated in code at boot. The vocals,
+scratches and breakbeats are real recordings: CC0 (public domain) samples from freesound.org, cut and
+processed by `tools/build_samples.py` into `public/samples/`. Credits are in `public/samples/CREDITS.md`.
 
 ## Run it
 
@@ -47,13 +48,19 @@ src/
   ui/                 HUD, menus, touch controls
 ```
 
-The music is sequenced from hand-written patterns in `src/audio/tracks.ts`, using samples rendered
-at boot (`src/audio/samples.ts`): breakbeats, slap bass, FM e-piano, brass stabs, orchestra hits,
-formant-synth vocal chops and turntable scratches. The game fires quantised stingers on scores,
-dunks and Funk shots.
+The music is sequenced from hand-written patterns in `src/audio/tracks.ts`. Recorded CC0 vocal
+shouts ("yeah!", "let's go", "oh my god", "fresh"), soul vocal phrases, scat chops, record
+scratches and a funk breakbeat (sliced into 16ths and re-sequenced, old-sampler style) sit on top
+of synthesized slap bass, FM e-piano, brass stabs and drum machine. The game fires quantised
+vocal and scratch stingers on scores, dunks and Funk shots.
 
-Performance target: integrated graphics. The renderer has no shadow maps and no post-processing, merges
-static geometry, uses blob shadows and dynamic resolution (Settings → Graphics → AUTO).
+To rebuild the sample pack (needs ffmpeg + numpy): `python3 tools/build_samples.py`.
+
+Rendering: cel shading with inverted-hull outlines on characters plus a post pass with depth-based ink
+edges on the whole scene, bloom on the neon, and a colour grade. Performance target is integrated
+graphics: no shadow maps, merged static geometry and blob shadows. Settings → Graphics → AUTO scales
+the resolution and drops bloom, then all post-processing, if the frame rate can't hold. LOW turns
+the extras off entirely, and HIGH adds 4x MSAA.
 
 ## Roadmap
 

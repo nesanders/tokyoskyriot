@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { World, Box, QuarterPipe, Kicker, Rail, Surface } from './collision';
 import { Batcher } from './batcher';
 import { Hoop } from './hoop';
+import { buildDressing, Jumbotron } from './dressing';
 import { toon, inked } from '../render/toon';
 import {
   courtTexture, graffitiPiece, concreteTexture, toTexture, poster, neonSign, canvas, FONT_JP, FONT_BLOCK,
@@ -19,6 +20,8 @@ export interface Arena {
   courtHalfLen: number;
   courtHalfWid: number;
   spawns: [THREE.Vector3[], THREE.Vector3[]];
+  jumbo?: Jumbotron;
+  setDetail(high: boolean): void;
   update(dt: number, t: number): void;
 }
 
@@ -184,7 +187,7 @@ export function buildRooftopArena(): Arena {
   const R = 4.8, H = 3.6;
   const qps: QuarterPipe[] = [];
   const qpDefs: { axis: Axis; start: number; dir: 1 | -1; a0: number; a1: number; deck: number; words: string[]; base: string }[] = [
-    { axis: 'z', start: 13.2, dir: 1, a0: -21, a1: 21, deck: HZ - 13.2 - Math.sqrt(R * R - (R - H) ** 2), words: ['FUNK', 'RAIDERS', 'ROLL', 'OOP!', 'BEAT'], base: '#f1e9ff' },
+    { axis: 'z', start: 13.2, dir: 1, a0: -21, a1: 21, deck: HZ - 13.2 - Math.sqrt(R * R - (R - H) ** 2), words: ['FUNK', 'RAIDERS', 'ROLL', 'RIOT', 'BEAT'], base: '#f1e9ff' },
     { axis: 'z', start: -13.2, dir: -1, a0: -21, a1: 21, deck: HZ - 13.2 - Math.sqrt(R * R - (R - H) ** 2), words: ['KOI', 'GRIND', 'TOKYO', 'DUNK', 'RIOT'], base: '#e8fbff' },
     { axis: 'x', start: 23.2, dir: 1, a0: -13.2, a1: 13.2, deck: HX - 23.2 - Math.sqrt(R * R - (R - H) ** 2), words: ['SKY', 'HOOP', 'JAM'], base: '#fff3e0' },
     { axis: 'x', start: -23.2, dir: -1, a0: -13.2, a1: 13.2, deck: HX - 23.2 - Math.sqrt(R * R - (R - H) ** 2), words: ['ZOOM', 'FLY', 'KAZE'], base: '#ffe9f4' },
@@ -282,6 +285,8 @@ export function buildRooftopArena(): Arena {
 
   // ---- decoration on decks
   decorate(B, group, world, theme, H, HX, HZ);
+  const dressing = buildDressing(B, H, HX, HZ);
+  group.add(dressing.group);
 
   B.build(group);
 
@@ -307,8 +312,10 @@ export function buildRooftopArena(): Arena {
   const sky = group.getObjectByName('sky') as THREE.Mesh;
   return {
     name: 'SHIBUYA SKYDECK',
-    world, group, hoops, theme, courtHalfLen, courtHalfWid, spawns,
+    world, group, hoops, theme, courtHalfLen, courtHalfWid, spawns, jumbo: dressing.jumbo,
+    setDetail: (high) => dressing.setDetail(high),
     update(dt, t) {
+      dressing.update(dt, t);
       hoops[0].update(dt); hoops[1].update(dt);
       (sky.material as THREE.ShaderMaterial).uniforms.uTime.value = t;
       lanterns.rotation.y = Math.sin(t * 0.3) * 0.004;
@@ -364,7 +371,7 @@ function decorate(B: Batcher, group: THREE.Group, world: World, theme: SkyTheme,
 
   // big billboards behind the long decks, facing the court
   const posters = [
-    poster('FUNK', 'RADIO 88.8', 5), poster('ROLL', 'NO RULES', 6), poster('OOP!', 'SKY LEAGUE', 7), poster('BEAT', 'ALL NIGHT', 8),
+    poster('FUNK', 'RADIO 88.8', 5), poster('ROLL', 'NO RULES', 6), poster('RIOT', 'SKY LEAGUE', 7), poster('BEAT', 'ALL NIGHT', 8),
   ];
   posters.forEach((p, i) => {
     const tex = toTexture(p);

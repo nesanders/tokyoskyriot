@@ -262,18 +262,25 @@ export function courtTexture(
   ctx.save();
   ctx.translate(X(0), Z(0));
   ctx.rotate(-Math.PI / 2);
-  ctx.font = `${0.95 * ppm}px ${FONT_BLOCK}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.lineWidth = 0.22 * ppm;
-  ctx.strokeStyle = '#14082b';
-  ctx.strokeText(GAME_TITLE, 0, 0);
-  ctx.fillStyle = paint.logo;
-  ctx.fillText(GAME_TITLE, 0, 0);
+  const [w1, ...rest] = GAME_TITLE.split(' ');
+  const lines: [string, number, number][] = [[w1, 0.55, -0.62], [rest.join(' '), 1.0, 0.28]];
+  for (const [txt, size, dy] of lines) {
+    let px = size * ppm;
+    ctx.font = `${px}px ${FONT_BLOCK}`;
+    const mw = ctx.measureText(txt).width;
+    if (mw > 5.2 * ppm) { px *= (5.2 * ppm) / mw; ctx.font = `${px}px ${FONT_BLOCK}`; }
+    ctx.lineWidth = 0.2 * ppm;
+    ctx.strokeStyle = '#14082b';
+    ctx.strokeText(txt, 0, dy * ppm);
+    ctx.fillStyle = dy < 0 ? '#ff2e88' : paint.logo;
+    ctx.fillText(txt, 0, dy * ppm);
+  }
   ctx.restore();
 
   // floor tags outside the court
-  const tags = ['FUNK', 'OOP!', 'ROLL', 'BEAT', 'KAZE', 'RIOT'];
+  const tags = ['FUNK', 'SKY!', 'ROLL', 'BEAT', 'KAZE', 'RIOT'];
   for (let i = 0; i < 6; i++) {
     const tag = graffitiTag(tags[i], 100 + i);
     const tx = X(-16 + i * 6.4);

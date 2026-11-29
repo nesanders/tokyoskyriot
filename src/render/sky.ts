@@ -123,7 +123,7 @@ export function makeSkyline(theme: SkyTheme, innerR = 55, outerR = 260): THREE.G
 
   // neon billboards on stilts at mid distance
   const signs: [string, string, string][] = [
-    ['ファンク', '#ff2e88', FONT_JP], ['OOP!', '#ffd400', FONT_BLOCK], ['ローラー', '#1ee3ff', FONT_JP],
+    ['ファンク', '#ff2e88', FONT_JP], ['RIOT', '#ffd400', FONT_BLOCK], ['ローラー', '#1ee3ff', FONT_JP],
     ['24H', '#5cff6a', FONT_BLOCK], ['ビート', '#ff9de0', FONT_JP], ['RADIO 88.8', '#ffe600', FONT_BLOCK],
     ['渋谷', '#ff6a00', FONT_JP], ['DUNK', '#1ee3ff', FONT_BLOCK],
   ];

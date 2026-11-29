@@ -1,7 +1,7 @@
 // Central tuning values. Everything gameplay-feel related lives here so it can be tweaked in one place.
 
-export const GAME_TITLE = 'OLLIE-OOP';
-export const GAME_SUBTITLE = 'TOKYO FUNK LEAGUE';
+export const GAME_TITLE = 'TOKYO SKY RIOT';
+export const GAME_SUBTITLE = 'STREET HOOPS ON WHEELS';
 
 export const PHYS = {
   gravity: 18,

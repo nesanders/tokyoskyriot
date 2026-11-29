@@ -127,3 +127,52 @@ export class Overlay {
     }
   }
 }
+
+/** Ribbon light-trail that follows a point (skate trails). One draw call. */
+export class Trail {
+  readonly mesh: THREE.Mesh;
+  private pts: THREE.Vector3[] = [];
+  private pos: Float32Array;
+  private alpha: Float32Array;
+  private geo: THREE.BufferGeometry;
+  intensity = 0;
+
+  constructor(color: THREE.ColorRepresentation, private n = 24, private width = 0.22) {
+    this.geo = new THREE.BufferGeometry();
+    this.pos = new Float32Array(n * 2 * 3);
+    this.alpha = new Float32Array(n * 2);
+    const idx: number[] = [];
+    for (let i = 0; i < n - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    this.geo.setIndex(idx);
+    this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    this.geo.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1));
+    const c = new THREE.Color(color).multiplyScalar(1.6);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: c } },
+      vertexShader: /* glsl */ `attribute float alpha; varying float vA;
+        void main() { vA = alpha; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: /* glsl */ `uniform vec3 uColor; varying float vA;
+        void main() { gl_FragColor = vec4(uColor, vA); }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    this.mesh = new THREE.Mesh(this.geo, mat);
+    this.mesh.frustumCulled = false;
+  }
+
+  update(head: THREE.Vector3, side: THREE.Vector3) {
+    this.pts.unshift(head.clone());
+    if (this.pts.length > this.n) this.pts.pop();
+    const k = this.pts.length;
+    for (let i = 0; i < this.n; i++) {
+      const p = this.pts[Math.min(i, k - 1)];
+      const t = i / (this.n - 1);
+      const w = this.width * (1 - t * 0.7);
+      this.pos.set([p.x + side.x * w, p.y + side.y * w, p.z + side.z * w], i * 6);
+      this.pos.set([p.x - side.x * w, p.y - side.y * w, p.z - side.z * w], i * 6 + 3);
+      const a = i < k ? (1 - t) * this.intensity * 0.85 : 0;
+      this.alpha[i * 2] = a; this.alpha[i * 2 + 1] = a;
+    }
+    (this.geo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    (this.geo.getAttribute('alpha') as THREE.BufferAttribute).needsUpdate = true;
+  }
+}

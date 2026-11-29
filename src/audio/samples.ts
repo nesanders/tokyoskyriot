@@ -218,79 +218,6 @@ const pad = () => render(2.5, (c) => {
   lp.connect(g).connect(c.destination);
 });
 
-// --- vocal chops: formant synthesis --------------------------------------------
-
-type Vowel = [number, number, number];
-const VOWELS: Record<string, Vowel> = {
-  a: [800, 1150, 2900], e: [400, 2000, 2550], i: [300, 2300, 3000], o: [450, 800, 2830], u: [325, 700, 2530], ae: [660, 1700, 2400],
-};
-
-/** A synthesised voiced syllable: optional fricative onset + gliding vowels. */
-function voice(spec: { pitch: number; glide?: number; vowels: string[]; dur: number; onset?: 'h' | 'y' | 'g' | 'k' | 's' | null; gain?: number; growl?: number }) {
-  return render(spec.dur + 0.15, (c) => {
-    const out = c.createGain(); out.gain.value = spec.gain ?? 1;
-    out.connect(c.destination);
-    const src = c.createOscillator(); src.type = 'sawtooth';
-    src.frequency.setValueAtTime(spec.pitch, 0);
-    src.frequency.linearRampToValueAtTime(spec.pitch * (spec.glide ?? 1), spec.dur);
-    const vib = c.createOscillator(); vib.frequency.value = 5.5;
-    const vg = c.createGain(); vg.gain.value = spec.pitch * 0.015;
-    vib.connect(vg).connect(src.frequency);
-    const vgain = c.createGain();
-    const on = spec.onset ? 0.05 : 0;
-    vgain.gain.setValueAtTime(0, 0);
-    vgain.gain.linearRampToValueAtTime(1, on + 0.02);
-    vgain.gain.setValueAtTime(1, spec.dur * 0.75);
-    vgain.gain.linearRampToValueAtTime(0, spec.dur);
-    src.connect(vgain);
-    const sh = shaper(c, spec.growl ?? 1.4);
-    vgain.connect(sh);
-    const fGains = [1, 0.55, 0.25];
-    for (let k = 0; k < 3; k++) {
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 9 + k * 3;
-      const vs = spec.vowels;
-      for (let i = 0; i < vs.length; i++) {
-        const t = on + (i / Math.max(1, vs.length - 1)) * (spec.dur - on) * 0.8;
-        const f = VOWELS[vs[i]][k];
-        if (i === 0) bp.frequency.setValueAtTime(f, t); else bp.frequency.linearRampToValueAtTime(f, t);
-      }
-      const fg = c.createGain(); fg.gain.value = fGains[k] * 3.2;
-      sh.connect(bp).connect(fg).connect(out);
-    }
-    if (spec.onset) {
-      const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 0.12, 31);
-      const f = c.createBiquadFilter();
-      f.type = spec.onset === 's' ? 'highpass' : 'bandpass';
-      f.frequency.value = spec.onset === 's' ? 5000 : spec.onset === 'k' || spec.onset === 'g' ? 1800 : 1200;
-      f.Q.value = 1;
-      const ng = c.createGain(); env(ng, 0, 0.004, spec.onset === 'h' ? 0.4 : 0.7, spec.onset === 'k' ? 0.03 : 0.07);
-      n.connect(f).connect(ng).connect(out); n.start(0);
-    }
-    src.start(0); vib.start(0); src.stop(spec.dur + 0.1); vib.stop(spec.dur + 0.1);
-  });
-}
-
-/** Turntable scratch by resampling a source buffer with a back-and-forth position curve. */
-function scratch(src: AudioBuffer, pattern: 'baby' | 'chirp' | 'transform'): AudioBuffer {
-  const sd = src.getChannelData(0);
-  const dur = pattern === 'transform' ? 0.5 : 0.36;
-  const out = new AudioBuffer({ length: Math.ceil(dur * SR), sampleRate: SR, numberOfChannels: 1 });
-  const od = out.getChannelData(0);
-  const span = Math.min(sd.length - 1, Math.floor(0.22 * SR));
-  for (let i = 0; i < od.length; i++) {
-    const t = i / od.length;
-    let pos: number, gate = 1;
-    if (pattern === 'baby') pos = 0.5 - 0.5 * Math.cos(t * Math.PI * 4);
-    else if (pattern === 'chirp') { pos = Math.sin(t * Math.PI * 3) ** 2; gate = Math.sin(t * Math.PI * 3) > 0 ? 1 : 0.2; }
-    else { pos = 0.5 - 0.5 * Math.cos(t * Math.PI * 2); gate = Math.floor(t * 14) % 2 ? 1 : 0; }
-    const idx = pos * span;
-    const i0 = Math.floor(idx), fr = idx - i0;
-    const s = sd[i0] * (1 - fr) + sd[Math.min(sd.length - 1, i0 + 1)] * fr;
-    od[i] = Math.max(-0.95, Math.min(0.95, s * gate * 1.3 * Math.min(1, (1 - t) * 8)));
-  }
-  return out;
-}
-
 const riser = () => render(2, (c) => {
   const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 2, 41);
   const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 4;
@@ -382,14 +309,6 @@ export async function buildSampleBank(onProgress?: (p: number) => void): Promise
     ['clap', clap], ['hat', () => hat(false)], ['ohat', () => hat(true)], ['shaker', shaker], ['crash', crash],
     ['tomL', () => tom(90)], ['tomH', () => tom(150)],
     ['slap', slapBass], ['sub', subBass], ['ep', epiano], ['brass', brass], ['orch', orchHit], ['wah', wahGuitar], ['lead', lead], ['pad', pad],
-    ['vHey', () => voice({ pitch: 210, glide: 1.15, vowels: ['e', 'i'], dur: 0.32, onset: 'h', growl: 2 })],
-    ['vYeah', () => voice({ pitch: 170, glide: 0.8, vowels: ['i', 'e', 'ae', 'a'], dur: 0.5, onset: 'y', growl: 1.6 })],
-    ['vUh', () => voice({ pitch: 140, glide: 0.85, vowels: ['u', 'a'], dur: 0.18, onset: null, growl: 2.5 })],
-    ['vOh', () => voice({ pitch: 260, glide: 1.25, vowels: ['o', 'u'], dur: 0.4, onset: null })],
-    ['vGo', () => voice({ pitch: 190, glide: 1.1, vowels: ['o', 'u'], dur: 0.3, onset: 'g', growl: 2 })],
-    ['vAh', () => voice({ pitch: 330, glide: 1.0, vowels: ['a', 'a', 'ae'], dur: 0.36, onset: null, gain: 0.8 })],
-    ['vKo', () => voice({ pitch: 300, glide: 0.9, vowels: ['o'], dur: 0.16, onset: 'k', growl: 1.5 })],
-    ['vSay', () => voice({ pitch: 230, glide: 0.95, vowels: ['e', 'i'], dur: 0.28, onset: 's' })],
     ['riser', riser], ['vinyl', vinyl],
     ['thump', () => thump(70, 0.25)], ['land', () => thump(55, 0.18)], ['bounce', () => thump(110, 0.14)],
     ['clank', clank], ['swish', swish], ['grind', grindLoop], ['roll', rollLoop], ['whoosh', whoosh],
@@ -414,8 +333,5 @@ export async function buildSampleBank(onProgress?: (p: number) => void): Promise
       if (pk > 0.95) { const k = 0.95 / pk; for (let i = 0; i < d.length; i++) d[i] *= k; }
     }
   }
-  bank.scratchBaby = scratch(bank.vAh, 'baby');
-  bank.scratchChirp = scratch(bank.vHey, 'chirp');
-  bank.scratchTrans = scratch(bank.vYeah, 'transform');
   return bank;
 }

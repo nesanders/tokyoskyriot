@@ -11,6 +11,7 @@ import { HUD } from './ui/hud';
 import { Menu, MenuScreen } from './ui/menu';
 import { TouchControls } from './ui/touch';
 import { Overlay } from './render/fx';
+import { Post } from './render/post';
 import { AudioEngine } from './audio/engine';
 import { Sequencer } from './audio/sequencer';
 import { MATCH_TRACKS, RADIO_888 } from './audio/tracks';
@@ -21,13 +22,14 @@ import { GAME_TITLE, GAME_SUBTITLE, MATCH } from './config';
 // ---------------------------------------------------------------------------
 interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; }
 const QUALITY = ['AUTO', 'LOW', 'MEDIUM', 'HIGH'];
+// AUTO = MEDIUM effects with dynamic resolution
 const DIFF = ['CHILL', 'STREET', 'LEGEND'];
 const LENGTHS = [120, 180, 300];
 const defaults: Settings = { quality: 0, music: 8, sfx: 9, invertY: false, difficulty: 1, length: 1 };
 function loadSettings(): Settings {
-  try { return { ...defaults, ...JSON.parse(localStorage.getItem('ollieoop.settings') || '{}') }; } catch { return { ...defaults }; }
+  try { return { ...defaults, ...JSON.parse(localStorage.getItem('skyriot.settings') || '{}') }; } catch { return { ...defaults }; }
 }
-function saveSettings(s: Settings) { try { localStorage.setItem('ollieoop.settings', JSON.stringify(s)); } catch { /* private mode */ } }
+function saveSettings(s: Settings) { try { localStorage.setItem('skyriot.settings', JSON.stringify(s)); } catch { /* private mode */ } }
 const settings = loadSettings();
 
 // ---------------------------------------------------------------------------
@@ -39,11 +41,12 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setSize(innerWidth, innerHeight);
 app.appendChild(renderer.domElement);
 renderer.domElement.className = 'gl';
+const post = new Post(renderer);
 
 const boot = document.createElement('div');
 boot.className = 'boot';
 boot.innerHTML = `
-  <div class="logo"><span class="l1">${GAME_TITLE}</span><span class="l2">${GAME_SUBTITLE}</span></div>
+  <div class="logo"><span class="l0">${GAME_TITLE.split(' ')[0]}</span><span class="l1">${GAME_TITLE.split(' ').slice(1).join(' ')}</span><span class="l2">${GAME_SUBTITLE}</span></div>
   <div class="bar"><div class="fill"></div></div>
   <div class="bmsg">tuning the turntables…</div>`;
 app.appendChild(boot);
@@ -78,6 +81,7 @@ async function init() {
   arena = buildRooftopArena();
   scene.add(arena.group);
   scene.fog = new THREE.Fog(arena.theme.fog, 70, 330);
+  applyQuality();
   progress(0.35, 'sampling the breaks…');
   try {
     audio = new AudioEngine();
@@ -115,7 +119,7 @@ async function init() {
 // menus
 // ---------------------------------------------------------------------------
 const uiBlip = () => audio?.fx('tick', 0.35, 1.5);
-const uiSelect = () => audio?.fx('scratchChirp', 0.35, 1.2);
+const uiSelect = () => audio?.fx('scr4', 0.35, 1.1);
 menu.onMove = uiBlip;
 menu.onSelect = uiSelect;
 
@@ -124,7 +128,7 @@ function mainMenu() {
   touch.show(false);
   audio?.muffle(0);
   menu.show({
-    title: GAME_TITLE, subtitle: GAME_SUBTITLE, cls: 'main',
+    title: `<span class="t0">${GAME_TITLE.split(' ')[0]}</span>${GAME_TITLE.split(' ').slice(1).join(' ')}`, subtitle: GAME_SUBTITLE, cls: 'main',
     items: [
       { label: 'QUICK MATCH', action: () => startGame('match') },
       { label: 'FREE SKATE', action: () => startGame('freeskate') },
@@ -164,6 +168,7 @@ function settingsMenu(back: () => void) {
     audio?.setMusicVolume(settings.music / 10);
     audio?.setSfxVolume(settings.sfx / 10);
     input.invertY = settings.invertY;
+    autoTier = 0;
     applyQuality();
   };
   const cyc = (k: keyof Settings, n: number) => (d: number) => { (settings[k] as number) = ((settings[k] as number) + d + n) % n; apply(); };
@@ -238,6 +243,7 @@ function startGame(mode: Mode) {
     teamA: RAIDERS, teamB: KOI, difficulty: settings.difficulty / 2,
     onEnd: (s) => results(s),
   });
+  applyQuality();
   hud.show(true, mode === 'match');
   touch.show(input.lastDevice === 'touch');
   hud.setHint(input.lastDevice === 'touch' ? '' : input.lastDevice === 'gamepad'
@@ -256,16 +262,26 @@ renderer.domElement.addEventListener('click', () => { if (game && !game.paused &
 // quality / dynamic resolution
 // ---------------------------------------------------------------------------
 let dynScale = 0.85;
+/** AUTO steps down through these tiers when resolution scaling alone can't hold the frame rate */
+let autoTier = 0; // 0 = full effects, 1 = no bloom, 2 = no post + low detail
 const basePR = Math.min(devicePixelRatio || 1, 1.5);
 function applyQuality() {
   const q = settings.quality;
-  const s = q === 0 ? dynScale : q === 1 ? 0.55 : q === 2 ? 0.75 : 1;
+  const s = q === 0 ? dynScale : q === 1 ? 0.6 : q === 2 ? 0.8 : 1;
   renderer.setPixelRatio(basePR * s);
+  // LOW: straight render, low detail. MEDIUM/AUTO: bloom + ink edges + grade. HIGH: adds 4x MSAA.
+  const low = q === 1 || (q === 0 && autoTier >= 2);
+  post.enabled = !low;
+  post.configure({ msaa: q === 3 ? 4 : 0, bloom: !(q === 0 && autoTier >= 1), edges: true });
+  post.setSize();
+  arena?.setDetail(!low);
+  if (game) game.trailsEnabled = !low;
 }
 applyQuality();
 
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
+  post.setSize();
   menuCam.aspect = innerWidth / innerHeight;
   menuCam.updateProjectionMatrix();
   if (game) { game.camera.cam.aspect = innerWidth / innerHeight; game.camera.cam.updateProjectionMatrix(); }
@@ -291,6 +307,7 @@ function frame(now: number) {
   const f = input.frame;
 
   if (!arena) return;
+  if ((window as unknown as { __freeze?: boolean }).__freeze) return;
 
   if (menu.open) menu.update(dt, f);
 
@@ -304,7 +321,9 @@ function frame(now: number) {
     }
     game.sync(dt);
     overlay.update(dt);
-    renderer.render(scene, game.camera.cam);
+    post.hype = Math.max(game.hype, post.hype - dt * 1.5);
+    game.hype = 0;
+    post.render(scene, game.camera.cam, now / 1000);
   } else {
     // attract mode: slow orbit of the arena
     menuT += dt;
@@ -314,7 +333,7 @@ function frame(now: number) {
     menuCam.lookAt(0, 2, 0);
     overlay.speed = 0;
     overlay.update(dt);
-    renderer.render(scene, menuCam);
+    post.render(scene, menuCam, now / 1000);
   }
 
   if (!game || game.paused) input.consumeEdges();
@@ -324,6 +343,7 @@ function frame(now: number) {
   if (settings.quality === 0 && qualityT > 1.5) {
     qualityT = 0;
     if (frameAvg > 21 && dynScale > 0.5) { dynScale = Math.max(0.5, dynScale - 0.1); applyQuality(); }
+    else if (frameAvg > 24 && autoTier < 2) { autoTier++; applyQuality(); }
     else if (frameAvg < 15 && dynScale < 1) { dynScale = Math.min(1, dynScale + 0.05); applyQuality(); }
   }
 }
@@ -331,4 +351,4 @@ requestAnimationFrame(frame);
 void init();
 
 // debug handle for testing in the console
-(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, startGame, settings, renderer, scene, THREE };
+(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post };

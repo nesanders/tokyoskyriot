@@ -59,7 +59,7 @@ export class Ball {
     ctx.fillStyle = '#ffd400';
     ctx.font = '28px "Bungee", Impact';
     ctx.textAlign = 'center';
-    ctx.fillText('OOP', 96, 50);
+    ctx.fillText('RIOT', 96, 50);
     const tex = toTexture(c);
     const mat = new THREE.MeshToonMaterial({ map: tex, gradientMap: toon(0).gradientMap, emissive: 0x000000 });
     this.mesh = inked(new THREE.SphereGeometry(BALL.radius, 14, 10), mat, 0.018);

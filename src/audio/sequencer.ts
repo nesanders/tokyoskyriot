@@ -18,6 +18,10 @@ export interface PatternDef {
   legato?: boolean; // sustain notes for their tied length
   pan?: number;
   swing?: number;
+  /** treat the sample as a loop cut into N equal slices; numeric tokens pick slices */
+  slices?: number;
+  /** original tempo of a sliced loop: slices are re-pitched to lock to the song tempo */
+  srcBpm?: number;
 }
 
 export interface Section { name: string; bars: number; play: string[]; }
@@ -33,7 +37,7 @@ export interface Track {
   loopTo: number; // section index to loop back to
 }
 
-interface Ev { step: number; sample: string; rate: number; vel: number; len: number; stutter: number; }
+interface Ev { step: number; sample: string; rate: number; vel: number; len: number; stutter: number; slice?: number; }
 interface Compiled { def: PatternDef; steps: number; events: Ev[][]; }
 
 const NOTE: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -57,6 +61,13 @@ function compile(def: PatternDef): Compiled {
     let vel = 0.85;
     if (tok.endsWith('!')) { vel = 1; tok = tok.slice(0, -1); }
     else if (tok.endsWith('?')) { vel = 0.45; tok = tok.slice(0, -1); }
+    // loop slices: "12", "12~4"
+    const sm = def.slices ? /^(\d+)(~(\d+))?$/.exec(tok) : null;
+    if (sm) {
+      const e: Ev = { step: i, sample: def.sample!, rate: 1, vel, len: 1, stutter: sm[3] ? parseInt(sm[3], 10) : 1, slice: parseInt(sm[1], 10) };
+      events[i].push(e); last = [e];
+      return;
+    }
     // drum shorthand
     if (tok === 'X' || tok === 'x' || tok === 'o' || tok === 'r') {
       const v = tok === 'X' ? 1 : tok === 'x' ? 0.78 : tok === 'o' ? 0.42 : 0.7;
@@ -183,6 +194,21 @@ export class Sequencer {
       const when = time + (this.step % 2 === 1 ? swing : 0);
       for (const e of evs) {
         const g = e.vel * (c.def.gain ?? 1);
+        if (e.slice !== undefined) {
+          const buf = this.eng.bank[e.sample];
+          if (!buf) continue;
+          const n = c.def.slices!;
+          const sliceDur = buf.duration / n;
+          const rate = c.def.srcBpm ? t.bpm / c.def.srcBpm : 1;
+          const off = (e.slice % n) * sliceDur;
+          if (e.stutter > 1) {
+            const sub = this.stepDur / e.stutter * (e.stutter > 2 ? 2 : 1);
+            for (let k = 0; k < e.stutter; k++) this.eng.play(e.sample, when + k * sub, { rate, gain: g, channel: c.def.ch, offset: off, dur: sub * 0.92, release: 0.006, pan: c.def.pan });
+          } else {
+            this.eng.play(e.sample, when, { rate, gain: g, channel: c.def.ch, offset: off, dur: Math.min(e.len * this.stepDur, (buf.duration - off) / rate) * 0.98, release: 0.006, pan: c.def.pan });
+          }
+          continue;
+        }
         const dur = c.def.legato ? e.len * this.stepDur : undefined;
         if (e.stutter > 1) {
           const sub = this.stepDur / e.stutter * (e.stutter > 2 ? 2 : 1);

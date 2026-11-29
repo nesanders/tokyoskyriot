@@ -10,7 +10,7 @@ import { Skater, SHOT_METER, SkaterDef } from './skater';
 import { AIBrain } from './ai';
 import { ChaseCamera } from './camera';
 import type { GameCtx } from './types';
-import { Particles, Overlay } from '../render/fx';
+import { Particles, Overlay, Trail } from '../render/fx';
 import type { HUD } from '../ui/hud';
 import type { AudioEngine } from '../audio/engine';
 import type { Sequencer } from '../audio/sequencer';
@@ -57,7 +57,11 @@ export class Game implements GameCtx {
   private humanArrow: THREE.Mesh;
   private carrierRing: THREE.Mesh;
   private mateMarkers: THREE.Mesh[] = [];
+  private trails = new Map<Skater, Trail>();
   styleScore = 0;
+  /** 0..1 visual punch for post-processing on big moments */
+  hype = 0;
+  trailsEnabled = true;
   paused = false;
   /** let the AI drive the player's skater too (attract mode / testing) */
   autopilot = false;
@@ -101,11 +105,15 @@ export class Game implements GameCtx {
     const s = new Skater(def, team, slot);
     this.skaters.push(s);
     this.o.scene.add(s.model.root, s.shadow);
+    const tr = new Trail(def.look.wheel, 22, 0.16);
+    this.trails.set(s, tr);
+    this.o.scene.add(tr.mesh);
   }
 
   dispose() {
     const sc = this.o.scene;
     for (const s of this.skaters) sc.remove(s.model.root, s.shadow);
+    for (const t of this.trails.values()) sc.remove(t.mesh);
     sc.remove(this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points, this.humanArrow, this.carrierRing, ...this.mateMarkers);
     this.o.audio?.loop('roll', 0);
     this.o.audio?.loop('grind', 0);
@@ -192,7 +200,7 @@ export class Game implements GameCtx {
       else this.o.hud.call(quality > 0.4 ? 'OKAY…' : 'BRICK?!');
     }
     this.sfx('shoot', s.pos);
-    if (funk) this.o.music?.stinger([{ s: 'vOh', rate: 1.2 }, { s: 'orch', ch: 'brass', at: 0 }], 1);
+    if (funk) this.o.music?.stinger([{ s: 'ohMyGod' }, { s: 'orch', ch: 'brass', at: 0 }], 1);
   }
 
   pass(s: Skater, target: Skater | null) {
@@ -264,6 +272,7 @@ export class Game implements GameCtx {
     this.ball.funkGlow = funk ? 1 : 0;
     this.ball.noPickup.set(s, 0.8);
     this.camera.shake(0.25, 0.3);
+    this.hype = 1;
     this.o.input.rumble(0.9, 220);
     this.sfx('dunk', hoop.rim);
     this.particles.burst(hoop.rim, 40, SPARK, 6, 0.8, 8);
@@ -310,7 +319,7 @@ export class Game implements GameCtx {
     this.callRequest = s;
     this.callTime = this.time;
     this.o.hud.call('HEY! PASS IT!');
-    this.o.audio?.fx('vHey', 0.6, 1.1);
+    this.o.audio?.fx('heyF', 0.7, 1);
   }
 
   private style(s: Skater, text: string, pts: number) { s.addTrick(this, text, pts); }
@@ -327,7 +336,7 @@ export class Game implements GameCtx {
     if (s.funk >= 1 && !s.userFunkAnnounced) {
       s.userFunkAnnounced = true;
       this.o.hud.announce('FUNK READY', '#ff2ee0', 'next shot is a guaranteed +1');
-      this.o.music?.stinger([{ s: 'vYeah', rate: 1.1 }, { s: 'scratchChirp', ch: 'fx', at: 2 }]);
+      this.o.music?.stinger([{ s: 'ahYeah' }, { s: 'scr3', ch: 'fx', at: 4 }]);
     }
     if (s.funk < 1) s.userFunkAnnounced = false;
   }
@@ -347,7 +356,7 @@ export class Game implements GameCtx {
       case 'jump': a.fx('thump', 0.35 * v, 1.4, pan); break;
       case 'land': a.fx('land', 0.6 * v, 1, pan); break;
       case 'bonk': a.fx('clank', 0.35 * v, 0.7, pan); a.fx('thump', 0.5 * v, 0.8, pan); break;
-      case 'bail': a.fx('scratchBaby', 0.6 * v, 1, pan); a.fx('land', 0.8 * v, 0.8, pan); break;
+      case 'bail': a.fx('scr4', 0.6 * v, 1, pan); a.fx('land', 0.8 * v, 0.8, pan); break;
       case 'trick': a.fx('whoosh', 0.45 * v, 1.2, pan); break;
       case 'grindStart': a.fx('clank', 0.45 * v, 1.4, pan); break;
       case 'grindEnd': a.fx('tick', 0.3 * v, 1, pan); break;
@@ -356,7 +365,7 @@ export class Game implements GameCtx {
       case 'shoot': a.fx('whoosh', 0.35 * v, 1.5, pan); break;
       case 'pass': a.fx('whoosh', 0.4 * v, 1.8, pan); break;
       case 'swipe': a.fx('whoosh', 0.25 * v, 2.2, pan); break;
-      case 'steal': a.fx('scratchChirp', 0.6 * v, 1, pan); break;
+      case 'steal': a.fx('scr1', 0.6 * v, 1, pan); break;
       case 'dunk': a.fx('clank', 0.8 * v, 0.6, pan); a.fx('thump', 1 * v, 0.6, pan); break;
       case 'swish': a.fx('swish', 0.9 * v, 1, pan); break;
       case 'rim': a.fx('clank', 0.6 * v, 1, pan); break;
@@ -364,8 +373,8 @@ export class Game implements GameCtx {
       case 'bounce': a.fx('bounce', 0.6 * v, 1, pan); break;
       case 'dribble': a.fx('bounce', 0.3 * v, 1.1, pan); break;
       case 'buzzer': a.fx('orch', 0.6, 0.5); break;
-      case 'check': a.fx('thump', 1 * v, 0.7, pan); a.fx('vUh', 0.6 * v, 1, pan); break;
-      case 'block': a.fx('thump', 0.9 * v, 1.3, pan); a.fx('vHey', 0.5 * v, 0.9, pan); break;
+      case 'check': a.fx('thump', 1 * v, 0.7, pan); a.fx('scatBam', 0.5 * v, 1, pan); break;
+      case 'block': a.fx('thump', 0.9 * v, 1.3, pan); a.fx('scr2', 0.5 * v, 1, pan); break;
     }
   }
 
@@ -441,7 +450,7 @@ export class Game implements GameCtx {
         this.state = 'play';
         o.hud.announce('TIP OFF!', '#ffd400');
         o.audio?.fx('blipHi', 0.6);
-        o.music?.stinger([{ s: 'vGo', rate: 1 }, { s: 'scratchBaby', ch: 'fx', at: 2 }], 1);
+        o.music?.stinger([{ s: 'letsgo' }, { s: 'scr1', ch: 'fx', at: 4 }], 1);
         this.ball.reset(new THREE.Vector3(0, 1.6, 0), new THREE.Vector3(rand(-0.3, 0.3), 10.5, rand(-0.6, 0.6)));
       }
     } else if (this.state === 'scored') {
@@ -528,7 +537,21 @@ export class Game implements GameCtx {
 
   /** visual sync, once per rendered frame */
   sync(dt: number) {
-    for (const s of this.skaters) s.syncVisual(dt, this);
+    for (const s of this.skaters) {
+      s.syncVisual(dt, this);
+      // neon skate trail: strong when boosting / grinding, faint at speed
+      const tr = this.trails.get(s)!;
+      const hs = hLen(s.vel);
+      const want = !this.trailsEnabled ? 0 : s.boosting ? 1 : s.state === 'grind' ? 0.8 : s.airborne ? 0.5 : clamp((hs - 9) / 6, 0, 0.45);
+      tr.intensity += (want - tr.intensity) * Math.min(1, dt * 6);
+      tr.mesh.visible = tr.intensity > 0.01;
+      s.model.footL.getWorldPosition(tmp);
+      s.model.footR.getWorldPosition(tmp2);
+      tmp.add(tmp2).multiplyScalar(0.5);
+      tmp.y -= 0.15;
+      tmp2.set(Math.cos(s.facing), 0, -Math.sin(s.facing));
+      tr.update(tmp, tmp2);
+    }
     const h = this.human;
     this.humanArrow.position.set(h.pos.x, h.model.root.position.y + 2.55 + Math.sin(this.time * 5) * 0.06, h.pos.z);
     this.humanArrow.rotation.y += dt * 3;
@@ -546,6 +569,10 @@ export class Game implements GameCtx {
     // HUD
     const hud = this.o.hud;
     hud.setScore(this.score[0], this.score[1]);
+    if (this.arena.jumbo) {
+      const cs = Math.max(0, Math.ceil(this.clock));
+      this.arena.jumbo.set(this.score[0], this.score[1], this.overtime ? 'OT' : `${Math.floor(cs / 60)}:${String(cs % 60).padStart(2, '0')}`);
+    }
     hud.setClock(this.clock, this.overtime);
     hud.setShotClock(this.o.mode === 'match' && this.possTeam >= 0 && this.ball.owner ? this.shotClock : null);
     hud.setPossession(this.ball.owner ? this.ball.owner.team : -1);
@@ -668,19 +695,25 @@ export class Game implements GameCtx {
       if (shot.shooter) shot.shooter.addTrick(this, pts >= 3 ? 'FROM DOWNTOWN' : 'SCORE', pts * 80);
     }
     hoop.swish();
+    this.hype = Math.max(this.hype, 0.6);
     this.sfx('swish', hoop.rim);
     this.particles.burst(hoop.rim, 70, CONFETTI, 7, 1.8, 5);
     if (o.mode === 'freeskate') {
       o.hud.announce(label, '#1ee3ff', sub);
-      o.music?.stinger([{ s: 'vYeah' }]);
+      o.music?.stinger([{ s: Math.random() < 0.5 ? 'yeah' : 'ohyeah' }]);
       return;
     }
     this.score[scorerTeam] += pts;
     const col = scorerTeam === 0 ? COLORS.teamA.css : COLORS.teamB.css;
     o.hud.announce(label, col, sub);
     o.overlay.doFlash(col, 0.25);
-    if (scorerTeam === 0) o.music?.stinger([{ s: 'vYeah', rate: 1 }, { s: 'scratchBaby', ch: 'fx', at: 4 }, { s: 'vHey', at: 8 }]);
-    else o.music?.stinger([{ s: 'vOh', rate: 0.8 }]);
+    if (scorerTeam === 0) {
+      const dunk = !!shot?.dunk;
+      o.music?.stinger(dunk
+        ? [{ s: Math.random() < 0.5 ? 'ohMyGod' : 'fresh' }, { s: 'scr5', ch: 'fx', at: 4 }, { s: 'woohoo', at: 8 }]
+        : [{ s: ['yeah', 'ohyeah', 'yeah2', 'alright'][Math.floor(Math.random() * 4)] }, { s: 'scr1', ch: 'fx', at: 4 }, { s: 'heyF', at: 8 }]);
+      o.audio?.fx('crowd', 0.35);
+    } else o.music?.stinger([{ s: 'scrRec' }, { s: 'ohyeahLow', at: 4, gain: 0.6 }]);
     this.state = 'scored';
     this.stateT = 0;
     this.nextInbound = 1 - scorerTeam;
@@ -729,7 +762,7 @@ export class Game implements GameCtx {
     if (this.score[0] === this.score[1]) {
       this.overtime = true;
       this.o.hud.announce('OVERTIME', '#ff2ee0', 'next bucket wins');
-      this.o.music?.stinger([{ s: 'orch', ch: 'brass' }, { s: 'vOh', at: 4 }]);
+      this.o.music?.stinger([{ s: 'orch', ch: 'brass' }, { s: 'ohMyGod', at: 4 }]);
     } else this.finish();
   }
 
@@ -738,7 +771,7 @@ export class Game implements GameCtx {
     this.stateT = 0;
     const won = this.score[0] > this.score[1];
     this.o.hud.announce(won ? 'VICTORY!' : 'DEFEAT', won ? '#ffd400' : '#ff4d2e', `${this.score[0]} — ${this.score[1]}`);
-    this.o.music?.stinger(won ? [{ s: 'vYeah' }, { s: 'orch', ch: 'brass', at: 4 }, { s: 'vHey', at: 8 }] : [{ s: 'vOh', rate: 0.7 }]);
+    this.o.music?.stinger(won ? [{ s: 'ohyeah' }, { s: 'orch', ch: 'brass', at: 4 }, { s: 'woohoo', at: 8 }] : [{ s: 'scrRec' }, { s: 'ohyeahLow', at: 4, rate: 0.85 }]);
     setTimeout(() => this.o.onEnd?.(this.score), 3500);
   }
 }

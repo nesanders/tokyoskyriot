@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { toon, inked, addOutline } from '../render/toon';
+import { toon, addOutline } from '../render/toon';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp } from '../core/math';
 
@@ -10,6 +11,7 @@ export interface Look {
   skin: number; hair: number; jacket: number; jacketAlt: number; pants: number; skate: number; wheel: number;
   hairStyle: 'spikes' | 'afro' | 'cap' | 'buns' | 'mohawk';
   headphones: boolean; goggles: boolean; number: number;
+  eyes?: number; brow?: number; mouth?: 'grin' | 'smirk' | 'flat'; shirt?: number;
 }
 
 export type Pose = 'skate' | 'air' | 'grind' | 'shoot' | 'dunk' | 'stun' | 'tag';
@@ -27,8 +29,51 @@ export interface AnimState {
   flip: number;
 }
 
-function part(geo: THREE.BufferGeometry, color: number, thick = 0.02, rim = 0.35) {
-  return inked(geo, toon(color, { rim, rimColor: 0xfff2d0 }), thick);
+const rbox = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2, h / 2, d / 2));
+const capsule = (r: number, len: number) => new THREE.CapsuleGeometry(r, len, 2, 6);
+const GLOVE = 0xfffbe8;
+const DARK = 0x1c1240;
+
+/** Hand-drawn anime-ish face decal. */
+function faceTexture(L: Look): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 96;
+  const x = c.getContext('2d')!;
+  const iris = '#' + new THREE.Color(L.eyes ?? 0x3a2a8a).getHexString();
+  const ink = '#14082b';
+  const brow = L.brow ?? 0.25;
+  for (const s of [-1, 1]) {
+    const ex = 64 + s * 27, ey = 46;
+    // eye white with heavy upper lash line
+    x.fillStyle = '#ffffff';
+    x.beginPath(); x.ellipse(ex, ey, 15, 17, 0, 0, Math.PI * 2); x.fill();
+    x.fillStyle = iris;
+    x.beginPath(); x.ellipse(ex + s * -2, ey + 2, 9, 12, 0, 0, Math.PI * 2); x.fill();
+    x.fillStyle = ink;
+    x.beginPath(); x.ellipse(ex + s * -2, ey + 3, 4.5, 6.5, 0, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#ffffff';
+    x.beginPath(); x.arc(ex + s * -5, ey - 4, 3.2, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = ink; x.lineWidth = 5; x.lineCap = 'round';
+    x.beginPath(); x.ellipse(ex, ey, 15, 17, 0, Math.PI * 1.05, Math.PI * 1.95); x.stroke();
+    x.lineWidth = 2.5;
+    x.beginPath(); x.ellipse(ex, ey, 15, 17, 0, 0, Math.PI); x.stroke();
+    // brows
+    x.lineWidth = 6;
+    x.beginPath();
+    x.moveTo(ex - 14, ey - 24 + s * brow * 14 * -1);
+    x.lineTo(ex + 14, ey - 24 - s * brow * 14 * -1);
+    x.stroke();
+  }
+  // mouth
+  x.strokeStyle = ink; x.lineWidth = 4;
+  x.beginPath();
+  if ((L.mouth ?? 'grin') === 'grin') { x.arc(64, 74, 11, 0.15 * Math.PI, 0.85 * Math.PI); }
+  else if (L.mouth === 'smirk') { x.moveTo(54, 82); x.quadraticCurveTo(66, 86, 76, 76); }
+  else { x.moveTo(56, 82); x.lineTo(72, 82); }
+  x.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 export class CharacterModel {
@@ -46,117 +91,105 @@ export class CharacterModel {
   private t = 0;
   private anim = { crouch: 0, lean: 0, armUp: 0, tuck: 0, stance: 0 };
 
+  /** add a rigid part to a joint (merged later) */
+  private p(j: THREE.Object3D, geo: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, glow = false) {
+    const m = new THREE.Mesh(geo, glow ? toon(color, { emissive: color, emissiveIntensity: 0.9 }) : toon(color));
+    m.position.set(x, y, z);
+    m.rotation.set(rx, ry, rz);
+    if (glow) m.userData.glow = true;
+    j.add(m);
+    return m;
+  }
+
   constructor(public look: Look) {
     const L = look;
+    const P = this.p.bind(this);
     this.root.add(this.body);
     this.body.position.y = this.hipH;
 
-    // pelvis
-    const pelvis = part(new THREE.BoxGeometry(0.42, 0.2, 0.26), L.pants);
-    this.body.add(pelvis);
+    // --- hips
+    P(this.body, rbox(0.36, 0.2, 0.24, 0.07), L.pants);
+    P(this.body, rbox(0.37, 0.05, 0.25, 0.02), DARK, 0, 0.08, 0);
+    P(this.body, rbox(0.07, 0.06, 0.03, 0.01), 0xd8f6ff, 0, 0.08, 0.125);
 
-    // torso with jacket (slightly tapered box + collar)
+    // --- torso: tapered jacket, open front, hood ring, shoulder pads
     this.torso.position.y = 0.08;
     this.body.add(this.torso);
-    const chestGeo = new THREE.BoxGeometry(0.5, 0.52, 0.3);
-    chestGeo.translate(0, 0.3, 0);
-    const chest = part(chestGeo, L.jacket, 0.022);
-    this.torso.add(chest);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.505, 0.1, 0.305), toon(L.jacketAlt));
-    stripe.position.y = 0.36;
-    this.torso.add(stripe);
-    // number on back
+    const chest = new THREE.CylinderGeometry(0.27, 0.19, 0.5, 8);
+    chest.scale(1, 1, 0.64);
+    P(this.torso, chest, L.jacket, 0, 0.3, 0);
+    P(this.torso, new THREE.CylinderGeometry(0.205, 0.215, 0.1, 8).scale(1, 1, 0.68), L.jacketAlt, 0, 0.07, 0);
+    P(this.torso, rbox(0.12, 0.36, 0.03, 0.012), L.shirt ?? 0xffffff, 0, 0.32, 0.122, -0.15);
+    P(this.torso, rbox(0.4, 0.07, 0.3, 0.03), L.jacketAlt, 0, 0.36, 0, 0);
+    for (const sx of [-1, 1]) P(this.torso, new THREE.SphereGeometry(0.105, 6, 4), L.jacket, sx * 0.25, 0.5, 0);
+    P(this.torso, new THREE.TorusGeometry(0.13, 0.058, 4, 10), L.jacketAlt, 0, 0.58, -0.03, Math.PI / 2 + 0.25);
     const num = numberPlate(L.number, L.jacketAlt);
-    num.position.set(0, 0.32, -0.156);
+    num.position.set(0, 0.32, -0.165);
     num.rotation.y = Math.PI;
     this.torso.add(num);
-    const collar = part(new THREE.BoxGeometry(0.4, 0.1, 0.32), L.jacketAlt, 0.015);
-    collar.position.y = 0.6;
-    this.torso.add(collar);
 
-    // head
-    this.head.position.y = 0.66;
+    // --- head
+    this.head.position.y = 0.6;
     this.torso.add(this.head);
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.12, 6), toon(L.skin));
-    neck.position.y = 0.04;
-    this.head.add(neck);
-    const skull = part(new THREE.BoxGeometry(0.3, 0.32, 0.3), L.skin, 0.022);
-    skull.position.y = 0.24;
-    this.head.add(skull);
-    // face: visor-ish eyes band for that early-3D graphic look
-    const eyes = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.02), toon(0x14082b));
-    eyes.position.set(0, 0.27, 0.152);
-    this.head.add(eyes);
+    P(this.head, new THREE.CylinderGeometry(0.07, 0.08, 0.12, 8), L.skin, 0, 0.06, 0);
+    P(this.head, rbox(0.3, 0.33, 0.29, 0.1), L.skin, 0, 0.25, 0);
+    for (const sx of [-1, 1]) P(this.head, new THREE.SphereGeometry(0.045, 6, 5), L.skin, sx * 0.15, 0.24, 0);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.27, 0.2), new THREE.MeshBasicMaterial({ map: faceTexture(L), transparent: true, alphaTest: 0.2 }));
+    face.position.set(0, 0.24, 0.1465);
+    this.head.add(face);
     if (L.goggles) {
-      const g = part(new THREE.BoxGeometry(0.34, 0.09, 0.08), 0x1ee3ff, 0.012, 0.8);
-      g.position.set(0, 0.3, 0.13);
-      this.head.add(g);
+      P(this.head, new THREE.TorusGeometry(0.16, 0.018, 4, 10), DARK, 0, 0.36, 0, Math.PI / 2 - 0.15);
+      for (const sx of [-1, 1]) {
+        P(this.head, new THREE.CylinderGeometry(0.058, 0.058, 0.05, 8), DARK, sx * 0.068, 0.37, 0.125, Math.PI / 2 - 0.5);
+        P(this.head, new THREE.CylinderGeometry(0.045, 0.045, 0.052, 8), 0x1ee3ff, sx * 0.068, 0.37, 0.13, Math.PI / 2 - 0.5, 0, 0, true);
+      }
     }
     if (L.headphones) {
-      for (const s of [-1, 1]) {
-        const cup = part(new THREE.CylinderGeometry(0.09, 0.09, 0.07, 10), L.jacketAlt, 0.012);
-        cup.rotation.z = Math.PI / 2;
-        cup.position.set(s * 0.18, 0.24, 0);
-        this.head.add(cup);
+      for (const sx of [-1, 1]) {
+        P(this.head, new THREE.CylinderGeometry(0.088, 0.088, 0.07, 8), L.jacketAlt, sx * 0.17, 0.24, 0, 0, 0, Math.PI / 2);
+        P(this.head, new THREE.CylinderGeometry(0.05, 0.05, 0.072, 8), DARK, sx * 0.172, 0.24, 0, 0, 0, Math.PI / 2);
       }
-      const band = part(new THREE.TorusGeometry(0.19, 0.022, 4, 12, Math.PI), 0x14082b, 0.008);
-      band.position.y = 0.26;
-      this.head.add(band);
+      P(this.head, new THREE.TorusGeometry(0.19, 0.022, 4, 10, Math.PI), DARK, 0, 0.25, 0);
     }
     this.addHair(L);
 
-    // arms
+    // --- arms
     for (const [arm, fore, hand, s] of [[this.armL, this.foreL, this.handL, 1], [this.armR, this.foreR, this.handR, -1]] as const) {
-      arm.position.set(s * 0.3, 0.52, 0);
+      arm.position.set(s * 0.29, 0.5, 0);
       this.torso.add(arm);
-      const upperGeo = new THREE.BoxGeometry(0.13, 0.32, 0.13);
-      upperGeo.translate(0, -0.15, 0);
-      arm.add(part(upperGeo, L.jacket, 0.018));
+      P(arm, capsule(0.068, 0.2), L.jacket, 0, -0.15, 0);
       fore.position.y = -0.3;
       arm.add(fore);
-      const foreGeo = new THREE.BoxGeometry(0.11, 0.28, 0.11);
-      foreGeo.translate(0, -0.13, 0);
-      fore.add(part(foreGeo, L.skin, 0.016));
-      const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.06, 0.125), toon(L.jacketAlt));
-      cuff.position.y = -0.03;
-      fore.add(cuff);
+      P(fore, capsule(0.05, 0.17), L.skin, 0, -0.13, 0);
+      P(fore, new THREE.TorusGeometry(0.06, 0.026, 4, 10), L.jacketAlt, 0, -0.02, 0, Math.PI / 2);
+      P(fore, new THREE.CylinderGeometry(0.058, 0.058, 0.06, 8), L.wheel, 0, -0.23, 0);
       hand.position.y = -0.3;
       fore.add(hand);
-      const handGeo = new THREE.BoxGeometry(0.15, 0.13, 0.15); // gloves: chunky
-      hand.add(part(handGeo, 0xfffbe8, 0.016));
+      P(hand, rbox(0.12, 0.14, 0.1, 0.045), GLOVE, 0, 0, 0.01);
+      P(hand, rbox(0.04, 0.07, 0.05, 0.02), GLOVE, s * 0.06, 0.02, 0.04, 0, 0, s * 0.4);
     }
 
-    // legs with baggy pants, chunky boots and inline skates
+    // --- legs: baggy pants, knee pads, chunky skate boots with glowing wheels
     for (const [leg, shin, foot, s] of [[this.legL, this.shinL, this.footL, 1], [this.legR, this.shinR, this.footR, -1]] as const) {
-      leg.position.set(s * 0.12, -0.06, 0);
+      leg.position.set(s * 0.11, -0.06, 0);
       this.body.add(leg);
-      const thighGeo = new THREE.BoxGeometry(0.19, 0.44, 0.21);
-      thighGeo.translate(0, -0.2, 0);
-      leg.add(part(thighGeo, L.pants, 0.02));
+      P(leg, capsule(0.092, 0.26), L.pants, 0, -0.2, 0);
       shin.position.y = -0.42;
       leg.add(shin);
-      const shinGeo = new THREE.BoxGeometry(0.2, 0.3, 0.22);
-      shinGeo.translate(0, -0.13, 0);
-      shin.add(part(shinGeo, L.pants, 0.02));
+      P(shin, new THREE.SphereGeometry(0.075, 6, 4).scale(1, 0.9, 0.7), L.jacketAlt, 0, 0.0, 0.06);
+      P(shin, new THREE.CylinderGeometry(0.088, 0.13, 0.3, 9), L.pants, 0, -0.13, 0);
+      P(shin, new THREE.TorusGeometry(0.12, 0.03, 4, 10), L.pants, 0, -0.27, 0, Math.PI / 2);
       foot.position.y = -0.3;
       shin.add(foot);
-      const bootGeo = new THREE.BoxGeometry(0.2, 0.2, 0.36);
-      bootGeo.translate(0, -0.05, 0.04);
-      foot.add(part(bootGeo, L.skate, 0.022));
-      const cuff = part(new THREE.BoxGeometry(0.22, 0.08, 0.24), L.jacketAlt, 0.012);
-      cuff.position.y = 0.06;
-      foot.add(cuff);
-      // frame + wheels
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.4), toon(0x14082b));
-      frame.position.set(0, -0.17, 0.04);
-      foot.add(frame);
-      const wheelGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.05, 8);
-      wheelGeo.rotateZ(Math.PI / 2);
-      for (let i = 0; i < 4; i++) {
-        const w = new THREE.Mesh(wheelGeo, toon(L.wheel, { emissive: L.wheel, emissiveIntensity: 0.25 }));
-        w.position.set(0, -0.2, -0.11 + i * 0.1);
-        foot.add(w);
-      }
+      P(foot, rbox(0.17, 0.2, 0.3, 0.06), L.skate, 0, -0.04, 0.03);
+      P(foot, rbox(0.176, 0.1, 0.12, 0.045), L.wheel, 0, -0.09, 0.13);
+      P(foot, rbox(0.18, 0.045, 0.2, 0.02), DARK, 0, 0.05, 0.0);
+      P(foot, rbox(0.06, 0.1, 0.06, 0.02), L.jacketAlt, 0, 0.02, 0.15, 0.4);
+      P(foot, rbox(0.16, 0.035, 0.32, 0.015), DARK, 0, -0.145, 0.03);
+      P(foot, new THREE.BoxGeometry(0.035, 0.06, 0.36), 0xd8f6ff, 0, -0.185, 0.03);
+      const wheel = new THREE.CylinderGeometry(0.048, 0.048, 0.045, 8);
+      wheel.rotateZ(Math.PI / 2);
+      for (let i = 0; i < 4; i++) P(foot, wheel, L.wheel, 0, -0.2, -0.105 + i * 0.1, 0, 0, 0, true);
     }
     this.optimize();
     this.root.traverse((o) => { o.frustumCulled = false; });
@@ -164,70 +197,89 @@ export class CharacterModel {
 
   /**
    * Merge every rigid part attached to the same joint into one vertex-coloured mesh with a
-   * single outline. Cuts draw calls per character from ~70 to ~30.
+   * single outline (glowing parts get their own emissive batch). Keeps draw calls low.
    */
   private optimize() {
-    const mat = toon(0xffffff, { rim: 0.35, rimColor: 0xfff2d0, vertexColors: true });
+    const mat = toon(0xffffff, { rim: 0.4, rimColor: 0xfff2d0, vertexColors: true });
     const joints: THREE.Object3D[] = [];
     this.root.traverse((o) => { if (o instanceof THREE.Group) joints.push(o); });
-    for (const j of joints) {
-      const parts = j.children.filter((c): c is THREE.Mesh => c instanceof THREE.Mesh && c.material instanceof THREE.MeshToonMaterial && !c.material.map);
-      if (parts.length === 0) continue;
-      const geos: THREE.BufferGeometry[] = [];
-      for (const m of parts) {
-        m.updateMatrix();
-        let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-        for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
-        g.applyMatrix4(m.matrix);
+    const bake = (m: THREE.Mesh, withColor: boolean) => {
+      m.updateMatrix();
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+      g.applyMatrix4(m.matrix);
+      if (withColor) {
         const c = (m.material as THREE.MeshToonMaterial).color;
         const n = g.getAttribute('position').count;
         const col = new Float32Array(n * 3);
         for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
         g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-        geos.push(g);
-        j.remove(m);
       }
-      const merged = mergeGeometries(geos, false);
-      if (!merged) continue;
-      const mesh = new THREE.Mesh(merged, mat);
-      addOutline(mesh, 0.02);
-      j.add(mesh);
+      return g;
+    };
+    for (const j of joints) {
+      const parts = j.children.filter((c): c is THREE.Mesh => c instanceof THREE.Mesh && c.material instanceof THREE.MeshToonMaterial && !c.material.map);
+      if (parts.length === 0) continue;
+      const plain = parts.filter((m) => !m.userData.glow);
+      const glow = parts.filter((m) => m.userData.glow);
+      if (plain.length) {
+        const merged = mergeGeometries(plain.map((m) => bake(m, true)), false);
+        if (merged) {
+          const mesh = new THREE.Mesh(merged, mat);
+          addOutline(mesh, 0.018);
+          j.add(mesh);
+        }
+      }
+      if (glow.length) {
+        const merged = mergeGeometries(glow.map((m) => bake(m, false)), false);
+        if (merged) j.add(new THREE.Mesh(merged, glow[0].material));
+      }
+      for (const m of parts) j.remove(m);
     }
   }
 
   private addHair(L: Look) {
-    const hm = toon(L.hair, { rim: 0.4 });
-    const add = (geo: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, rz = 0) => {
-      const m = inked(geo, hm, 0.018);
-      m.position.set(x, y, z);
-      m.rotation.set(rx, 0, rz);
-      this.head.add(m);
-      return m;
-    };
+    const H = L.hair;
+    const P = (geo: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => this.p(this.head, geo, H, x, y, z, rx, ry, rz);
+    const cap = () => P(new THREE.SphereGeometry(0.168, 8, 4, 0, Math.PI * 2, 0, Math.PI * 0.55), 0, 0.31, -0.01);
     switch (L.hairStyle) {
-      case 'spikes':
-        for (let i = 0; i < 7; i++) {
-          const a = (i / 7) * Math.PI * 2;
-          add(new THREE.ConeGeometry(0.08, 0.3, 4), Math.cos(a) * 0.1, 0.45, Math.sin(a) * 0.1 - 0.03, Math.sin(a) * -0.9 - 0.4, Math.cos(a) * -0.9);
-        }
-        add(new THREE.BoxGeometry(0.32, 0.1, 0.32), 0, 0.41, 0);
+      case 'spikes': {
+        cap();
+        // swept-back anime spikes
+        const spikes: [number, number, number, number, number][] = [
+          [0, 0.47, 0.06, -0.5, 0], [0.09, 0.45, 0.03, -0.7, -0.5], [-0.09, 0.45, 0.03, -0.7, 0.5],
+          [0, 0.44, -0.08, -1.3, 0], [0.12, 0.4, -0.08, -1.3, -0.7], [-0.12, 0.4, -0.08, -1.3, 0.7],
+          [0.06, 0.33, -0.16, -1.9, -0.3], [-0.06, 0.33, -0.16, -1.9, 0.3], [0.16, 0.36, 0.06, -0.3, -1.2], [-0.16, 0.36, 0.06, -0.3, 1.2],
+        ];
+        for (const [x, y, z, rx, rz] of spikes) P(new THREE.ConeGeometry(0.075, 0.34, 5), x, y, z, rx, 0, rz);
+        P(rbox(0.26, 0.06, 0.06, 0.02), 0, 0.37, 0.13, 0.3); // fringe
         break;
+      }
       case 'afro':
-        add(new THREE.IcosahedronGeometry(0.28, 1), 0, 0.42, -0.04);
+        P(new THREE.IcosahedronGeometry(0.27, 0), 0, 0.42, -0.04);
+        P(new THREE.IcosahedronGeometry(0.12, 0), 0.17, 0.3, -0.03);
+        P(new THREE.IcosahedronGeometry(0.12, 0), -0.17, 0.3, -0.03);
         break;
       case 'cap': {
-        add(new THREE.BoxGeometry(0.33, 0.12, 0.33), 0, 0.43, 0);
-        const brim = add(new THREE.BoxGeometry(0.3, 0.03, 0.2), 0, 0.39, -0.22); // backwards cap
-        brim.rotation.x = 0.15;
+        cap();
+        const capColor = L.jacketAlt;
+        this.p(this.head, new THREE.SphereGeometry(0.172, 8, 4, 0, Math.PI * 2, 0, Math.PI * 0.5), capColor, 0, 0.34, 0);
+        this.p(this.head, rbox(0.24, 0.025, 0.17, 0.01), capColor, 0, 0.35, -0.22, 0.15); // backwards brim
+        this.p(this.head, rbox(0.06, 0.04, 0.02, 0.01), 0xffffff, 0, 0.42, 0.16);
+        P(new THREE.ConeGeometry(0.05, 0.16, 4), 0.14, 0.24, -0.1, 0.4, 0, -0.5);
+        P(new THREE.ConeGeometry(0.05, 0.16, 4), -0.14, 0.24, -0.1, 0.4, 0, 0.5);
         break;
       }
       case 'buns':
-        add(new THREE.BoxGeometry(0.32, 0.1, 0.32), 0, 0.41, 0);
-        add(new THREE.SphereGeometry(0.1, 6, 5), 0.14, 0.5, -0.02);
-        add(new THREE.SphereGeometry(0.1, 6, 5), -0.14, 0.5, -0.02);
+        cap();
+        P(new THREE.SphereGeometry(0.095, 6, 4), 0.15, 0.47, -0.04);
+        P(new THREE.SphereGeometry(0.095, 6, 4), -0.15, 0.47, -0.04);
+        P(rbox(0.28, 0.08, 0.06, 0.03), 0, 0.37, 0.13, 0.2);
+        P(rbox(0.05, 0.2, 0.05, 0.02), 0.15, 0.2, 0.12, 0, 0, 0.1);
+        P(rbox(0.05, 0.2, 0.05, 0.02), -0.15, 0.2, 0.12, 0, 0, -0.1);
         break;
       case 'mohawk':
-        for (let i = 0; i < 5; i++) add(new THREE.ConeGeometry(0.06, 0.28 - Math.abs(i - 2) * 0.04, 4), 0, 0.47, 0.12 - i * 0.07, -0.5 + i * 0.25);
+        for (let i = 0; i < 6; i++) P(new THREE.ConeGeometry(0.06, 0.32 - Math.abs(i - 2) * 0.035, 4), 0, 0.46 - i * 0.02, 0.12 - i * 0.065, -0.4 - i * 0.22);
         break;
     }
   }

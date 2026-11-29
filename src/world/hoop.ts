@@ -49,7 +49,7 @@ export class Hoop {
     ctx.font = `22px ${FONT_BLOCK}`;
     ctx.fillStyle = '#14082b';
     ctx.textAlign = 'center';
-    ctx.fillText('OOP!', 128, 52);
+    ctx.fillText('RIOT', 128, 52);
     const tex = toTexture(c);
     this.boardMat = new THREE.MeshToonMaterial({ color: 0xffffff, map: tex, gradientMap: (toon(0xffffff).gradientMap) });
     const board = inked(new THREE.BoxGeometry(0.08, HOOP.boardHeight, HOOP.boardWidth), this.boardMat, 0.025);

@@ -5,7 +5,7 @@ export interface Channel {
 }
 
 export interface PlayOpts {
-  rate?: number; gain?: number; pan?: number; dur?: number; channel?: string; offset?: number;
+  rate?: number; gain?: number; pan?: number; dur?: number; channel?: string; offset?: number; release?: number;
 }
 
 /** Root note (MIDI) each tonal sample was rendered at. */
@@ -47,8 +47,11 @@ export class AudioEngine {
     const c = this.ctx;
     const comp = c.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.18; comp.knee.value = 8;
-    this.master = c.createGain(); this.master.gain.value = 0.9;
-    this.master.connect(comp).connect(c.destination);
+    this.master = c.createGain(); this.master.gain.value = 0.62;
+    // brick-wall-ish limiter after the glue compressor keeps peaks off 0 dBFS
+    const lim = c.createDynamicsCompressor();
+    lim.threshold.value = -2.5; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.08; lim.knee.value = 0;
+    this.master.connect(comp).connect(lim).connect(c.destination);
 
     this.music = c.createGain(); this.music.gain.value = this.musicVolume;
     this.musicFilter = c.createBiquadFilter(); this.musicFilter.type = 'lowpass'; this.musicFilter.frequency.value = 20000; this.musicFilter.Q.value = 0.8;
@@ -103,8 +106,31 @@ export class AudioEngine {
   }
 
   async init(onProgress?: (p: number) => void) {
-    this.bank = await buildSampleBank(onProgress);
+    this.bank = await buildSampleBank((p) => onProgress?.(p * 0.5));
+    await this.loadRecorded((p) => onProgress?.(0.5 + p * 0.5));
     this.ready = true;
+  }
+
+  /** Recorded CC0 vocals, scratches and breaks (public/samples, built by tools/build_samples.py). */
+  private async loadRecorded(onProgress?: (p: number) => void) {
+    const base = `${import.meta.env.BASE_URL}samples/`;
+    let manifest: Record<string, { file: string; root?: number }>;
+    try {
+      manifest = await (await fetch(`${base}manifest.json`)).json();
+    } catch (e) {
+      console.warn('recorded samples unavailable, using synth fallbacks', e);
+      return;
+    }
+    const entries = Object.entries(manifest);
+    let done = 0;
+    await Promise.all(entries.map(async ([name, m]) => {
+      try {
+        const buf = await (await fetch(base + m.file)).arrayBuffer();
+        this.bank[name] = await this.ctx.decodeAudioData(buf);
+        if (m.root !== undefined) SAMPLE_ROOT[name] = m.root;
+      } catch (e) { console.warn('sample failed', name, e); }
+      onProgress?.(++done / entries.length);
+    }));
   }
 
   resume() { if (this.ctx.state !== 'running') void this.ctx.resume(); }
@@ -130,8 +156,8 @@ export class AudioEngine {
     src.start(t, o.offset ?? 0);
     if (o.dur !== undefined) {
       g.gain.setValueAtTime(o.gain ?? 1, t + o.dur);
-      g.gain.setTargetAtTime(0, t + o.dur, 0.03);
-      src.stop(t + o.dur + 0.25);
+      g.gain.setTargetAtTime(0, t + o.dur, o.release ?? 0.03);
+      src.stop(t + o.dur + (o.release ?? 0.03) * 8);
     }
     return src;
   }
