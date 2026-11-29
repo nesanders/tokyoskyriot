@@ -238,7 +238,7 @@ function startGame(mode: Mode) {
     teamA: RAIDERS, teamB: KOI, difficulty: settings.difficulty / 2,
     onEnd: (s) => results(s),
   });
-  hud.show(true);
+  hud.show(true, mode === 'match');
   touch.show(input.lastDevice === 'touch');
   hud.setHint(input.lastDevice === 'touch' ? '' : input.lastDevice === 'gamepad'
     ? 'X shoot · B pass · A jump · Y steal · RT boost · RB trick'
@@ -331,4 +331,4 @@ requestAnimationFrame(frame);
 void init();
 
 // debug handle for testing in the console
-(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, startGame, settings };
+(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, startGame, settings, renderer, scene, THREE };

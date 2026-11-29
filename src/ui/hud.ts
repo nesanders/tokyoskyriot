@@ -23,10 +23,12 @@ export class HUD {
   private track: HTMLElement;
   private callout: HTMLElement;
   private lastA = -1; private lastB = -1;
+  private board: HTMLElement;
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'hud hidden', parent);
     const board = el('div', 'scoreboard', this.root);
+    this.board = board;
     const ta = el('div', 'team team-a', board);
     el('div', 'tname', ta, COLORS.teamA.short);
     this.scoreA = el('div', 'tscore', ta, '0');
@@ -64,7 +66,7 @@ export class HUD {
     this.track = el('div', 'nowplaying', this.root);
   }
 
-  show(on: boolean) { this.root.classList.toggle('hidden', !on); }
+  show(on: boolean, scoreboard = true) { this.root.classList.toggle('hidden', !on); this.board.classList.toggle('hidden', !scoreboard); }
 
   setScore(a: number, b: number) {
     if (a !== this.lastA) { this.scoreA.textContent = String(a); this.bump(this.scoreA); this.lastA = a; }

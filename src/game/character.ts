@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { toon, inked } from '../render/toon';
+import { toon, inked, addOutline } from '../render/toon';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clamp, damp, lerp } from '../core/math';
 
 // Stylised skater: chunky shoes/skates, big hands, oversized head gear. Built from
@@ -157,7 +158,41 @@ export class CharacterModel {
         foot.add(w);
       }
     }
+    this.optimize();
     this.root.traverse((o) => { o.frustumCulled = false; });
+  }
+
+  /**
+   * Merge every rigid part attached to the same joint into one vertex-coloured mesh with a
+   * single outline. Cuts draw calls per character from ~70 to ~30.
+   */
+  private optimize() {
+    const mat = toon(0xffffff, { rim: 0.35, rimColor: 0xfff2d0, vertexColors: true });
+    const joints: THREE.Object3D[] = [];
+    this.root.traverse((o) => { if (o instanceof THREE.Group) joints.push(o); });
+    for (const j of joints) {
+      const parts = j.children.filter((c): c is THREE.Mesh => c instanceof THREE.Mesh && c.material instanceof THREE.MeshToonMaterial && !c.material.map);
+      if (parts.length === 0) continue;
+      const geos: THREE.BufferGeometry[] = [];
+      for (const m of parts) {
+        m.updateMatrix();
+        let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+        g.applyMatrix4(m.matrix);
+        const c = (m.material as THREE.MeshToonMaterial).color;
+        const n = g.getAttribute('position').count;
+        const col = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        geos.push(g);
+        j.remove(m);
+      }
+      const merged = mergeGeometries(geos, false);
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, mat);
+      addOutline(mesh, 0.02);
+      j.add(mesh);
+    }
   }
 
   private addHair(L: Look) {

@@ -70,7 +70,7 @@ function rampSurface(profile: (d: number) => number, dEnd: number, segs: number,
 }
 
 /** Fully UV-mapped ramp surface (0..1 across) for unique graffiti textures. */
-function normaliseUV(g: THREE.BufferGeometry, flipU = true) {
+function normaliseUV(g: THREE.BufferGeometry, flipU = false) {
   const uv = g.getAttribute('uv') as THREE.BufferAttribute;
   let mu = 0, mv = 0;
   for (let i = 0; i < uv.count; i++) { mu = Math.max(mu, uv.getX(i)); mv = Math.max(mv, uv.getY(i)); }
@@ -136,13 +136,11 @@ function rampArt(base: string, words: string[], seed: number, w = 2048, h = 320)
   const n = words.length;
   for (let i = 0; i < n; i++) {
     const piece = graffitiPiece(words[i], seed * 17 + i, 1024, 512, i % 2 ? 'block' : 'tag');
-    const pw = h * 1.9 * (0.8 + rnd() * 0.3);
+    const pw = Math.min(h * 1.9, (w / n) * 1.08) * (0.88 + rnd() * 0.12);
     const ph = pw / 2;
     const x = (i + 0.5) * (w / n) - pw / 2 + (rnd() - 0.5) * 60;
     ctx.save();
-    // texture v runs from the bottom (v=0 at row h) to lip; flip vertically so pieces read upright when looking at the ramp
     ctx.translate(x + pw / 2, h * 0.52);
-    ctx.scale(1, -1);
     ctx.drawImage(piece, -pw / 2, -ph / 2, pw, ph);
     ctx.restore();
   }
@@ -196,7 +194,7 @@ export function buildRooftopArena(): Arena {
     qps.push(qp);
     const prof = (d: number) => qp.height(q.axis === 'z' ? (q.a0 + q.a1) / 2 : q.start + q.dir * d, q.axis === 'z' ? q.start + q.dir * d : (q.a0 + q.a1) / 2);
     const surf = rampSurface(prof, qp.dmax, 18, q.axis, q.start, q.dir, q.a0, q.a1);
-    normaliseUV(surf);
+    normaliseUV(surf, (q.axis === 'z') === (q.dir > 0));
     const art = rampArt(q.base, q.words, 40 + i);
     const mesh = new THREE.Mesh(surf, toon(0xffffff, { map: art, bands: 3 }));
     group.add(mesh);
@@ -241,7 +239,7 @@ export function buildRooftopArena(): Arena {
   for (const k of kickers) {
     const prof = (d: number) => k.H * Math.pow(d / k.len, k.pow);
     const surf = rampSurface(prof, k.len, 10, k.axis, k.start, k.dir, k.a0, k.a1);
-    normaliseUV(surf);
+    normaliseUV(surf, (k.axis === 'z') === (k.dir > 0));
     group.add(new THREE.Mesh(surf, kickArt));
     B.add(sideCap(prof, k.len, 10, k.axis, k.start, k.dir, k.a0, -1), capMat, undefined, 0.03);
     B.add(sideCap(prof, k.len, 10, k.axis, k.start, k.dir, k.a1, 1), capMat, undefined, 0.03);

@@ -286,7 +286,7 @@ function scratch(src: AudioBuffer, pattern: 'baby' | 'chirp' | 'transform'): Aud
     const idx = pos * span;
     const i0 = Math.floor(idx), fr = idx - i0;
     const s = sd[i0] * (1 - fr) + sd[Math.min(sd.length - 1, i0 + 1)] * fr;
-    od[i] = s * gate * 1.4 * Math.min(1, (1 - t) * 8);
+    od[i] = Math.max(-0.95, Math.min(0.95, s * gate * 1.3 * Math.min(1, (1 - t) * 8)));
   }
   return out;
 }
@@ -404,6 +404,15 @@ export async function buildSampleBank(onProgress?: (p: number) => void): Promise
     batch.forEach(([k], j) => { bank[k] = res[j]; });
     done += batch.length;
     onProgress?.(done / jobs.length);
+  }
+  // tame anything that renders hotter than full scale
+  for (const b of Object.values(bank)) {
+    for (let ch = 0; ch < b.numberOfChannels; ch++) {
+      const d = b.getChannelData(ch);
+      let pk = 0;
+      for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i]));
+      if (pk > 0.95) { const k = 0.95 / pk; for (let i = 0; i < d.length; i++) d[i] *= k; }
+    }
   }
   bank.scratchBaby = scratch(bank.vAh, 'baby');
   bank.scratchChirp = scratch(bank.vHey, 'chirp');
