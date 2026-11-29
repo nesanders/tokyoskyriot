@@ -93,8 +93,8 @@ export class HUD {
     this.shot.textContent = String(Math.max(0, Math.ceil(t)));
     this.shot.classList.toggle('low', t < 5);
   }
-  setTags(a: number, b: number) {
-    const pips = (n: number) => Array.from({ length: 4 }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
+  setTags(a: number, b: number, total = 4) {
+    const pips = (n: number) => Array.from({ length: total }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
     this.tagsA.innerHTML = pips(a); this.tagsB.innerHTML = pips(b);
     this.tagsA.classList.toggle('terr', a >= 3); this.tagsB.classList.toggle('terr', b >= 3);
   }

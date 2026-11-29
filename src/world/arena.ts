@@ -10,151 +10,10 @@ import {
 } from '../render/textures';
 import { makeSky, makeSkyline, SUNSET, SkyTheme } from '../render/sky';
 import { mulberry32 } from '../core/math';
+import { Arena, Axis, rampSurface, normaliseUV, sideCap, cylinderBetween, rampArt, fenceTexture } from './kit';
+export type { Arena } from './kit';
 import { COLORS, HOOP } from '../config';
 
-export interface Arena {
-  name: string;
-  world: World;
-  group: THREE.Group;
-  hoops: [Hoop, Hoop];
-  theme: SkyTheme;
-  courtHalfLen: number;
-  courtHalfWid: number;
-  spawns: [THREE.Vector3[], THREE.Vector3[]];
-  jumbo?: Jumbotron;
-  inter: Interactives;
-  /** when no match is running the arena animates its interactive props itself */
-  ambientInteractives: boolean;
-  setDetail(high: boolean): void;
-  update(dt: number, t: number): void;
-}
-
-// ---------------------------------------------------------------------------
-// Geometry helpers for ramps
-// ---------------------------------------------------------------------------
-
-type Axis = 'x' | 'z';
-function mapper(axis: Axis, start: number, dir: number) {
-  return (d: number, y: number, o: number): [number, number, number] =>
-    axis === 'z' ? [o, y, start + dir * d] : [start + dir * d, y, o];
-}
-
-/** Smooth ramp surface strip along a profile y(d), d in [0, dEnd]. */
-function rampSurface(profile: (d: number) => number, dEnd: number, segs: number, axis: Axis, start: number, dir: number, a0: number, a1: number, uvScale = 0.25): THREE.BufferGeometry {
-  const map = mapper(axis, start, dir);
-  const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [];
-  let arc = 0;
-  let prevY = profile(0), prevD = 0;
-  for (let i = 0; i <= segs; i++) {
-    const d = (i / segs) * dEnd;
-    const y = profile(d);
-    arc += Math.hypot(d - prevD, y - prevY);
-    prevD = d; prevY = y;
-    const e = 0.01;
-    const s = (profile(Math.min(dEnd, d + e)) - profile(Math.max(0, d - e))) / (Math.min(dEnd, d + e) - Math.max(0, d - e));
-    // normal in (d, y) plane = (-s, 1)
-    const nl = Math.hypot(s, 1);
-    const nd = -s / nl, ny = 1 / nl;
-    const nWorld = axis === 'z' ? [0, ny, nd * dir] : [nd * dir, ny, 0];
-    for (const o of [a0, a1]) {
-      pos.push(...map(d, y, o));
-      nor.push(...nWorld);
-      uv.push((o - a0) * uvScale, arc * uvScale);
-    }
-  }
-  for (let i = 0; i < segs; i++) {
-    const a = i * 2, b = a + 1, c = a + 2, d2 = a + 3;
-    // winding so that the face points along +normal
-    const flip = (axis === 'z' ? dir > 0 : dir < 0);
-    if (flip) idx.push(a, c, b, b, c, d2); else idx.push(a, b, c, b, d2, c);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  return g;
-}
-
-/** Fully UV-mapped ramp surface (0..1 across) for unique graffiti textures. */
-function normaliseUV(g: THREE.BufferGeometry, flipU = false) {
-  const uv = g.getAttribute('uv') as THREE.BufferAttribute;
-  let mu = 0, mv = 0;
-  for (let i = 0; i < uv.count; i++) { mu = Math.max(mu, uv.getX(i)); mv = Math.max(mv, uv.getY(i)); }
-  for (let i = 0; i < uv.count; i++) {
-    const u = uv.getX(i) / mu;
-    uv.setXY(i, flipU ? 1 - u : u, uv.getY(i) / mv);
-  }
-}
-
-/** Flat side cap filling the area under a profile. */
-function sideCap(profile: (d: number) => number, dEnd: number, segs: number, axis: Axis, start: number, dir: number, o: number, facing: number): THREE.BufferGeometry {
-  const map = mapper(axis, start, dir);
-  const pos: number[] = [];
-  const corner = map(dEnd, 0, o);
-  for (let i = 0; i < segs; i++) {
-    const d0 = (i / segs) * dEnd, d1 = ((i + 1) / segs) * dEnd;
-    const p0 = map(d0, profile(d0), o), p1 = map(d1, profile(d1), o);
-    pos.push(...corner, ...p0, ...p1);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.computeVertexNormals();
-  // make sure normals face `facing` along the span axis
-  const n = g.getAttribute('normal') as THREE.BufferAttribute;
-  const comp = axis === 'z' ? n.getX(0) : n.getZ(0);
-  if (Math.sign(comp) !== Math.sign(facing)) {
-    for (let i = 0; i < pos.length; i += 9) {
-      // swap p0/p1 to flip winding
-      for (let k = 0; k < 3; k++) { const t = pos[i + 3 + k]; pos[i + 3 + k] = pos[i + 6 + k]; pos[i + 6 + k] = t; }
-    }
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.computeVertexNormals();
-  }
-  return g;
-}
-
-function cylinderBetween(a: THREE.Vector3, b: THREE.Vector3, r: number, radial = 6): THREE.BufferGeometry {
-  const len = a.distanceTo(b);
-  const g = new THREE.CylinderGeometry(r, r, len, radial, 1);
-  const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
-  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3().subVectors(b, a).normalize());
-  g.applyMatrix4(new THREE.Matrix4().compose(mid, q, new THREE.Vector3(1, 1, 1)));
-  return g;
-}
-
-/** Graffiti-covered long texture for a ramp face. */
-function rampArt(base: string, words: string[], seed: number, w = 2048, h = 320): THREE.CanvasTexture {
-  const rnd = mulberry32(seed);
-  const [c, ctx] = canvas(w, h);
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, w, h);
-  // scuffs + panel seams
-  for (let i = 0; i < 160; i++) {
-    ctx.fillStyle = `rgba(20,8,43,${0.03 + rnd() * 0.05})`;
-    ctx.fillRect(rnd() * w, rnd() * h, 6 + rnd() * 50, 2 + rnd() * 4);
-  }
-  ctx.fillStyle = 'rgba(20,8,43,0.25)';
-  for (let x = 0; x < w; x += w / 16) ctx.fillRect(x, 0, 3, h);
-  // coping stripe at the top (v = 1 is the lip)
-  ctx.fillStyle = '#14082b';
-  ctx.fillRect(0, 0, w, 10);
-  // pieces
-  const n = words.length;
-  for (let i = 0; i < n; i++) {
-    const piece = graffitiPiece(words[i], seed * 17 + i, 1024, 512, i % 2 ? 'block' : 'tag');
-    const pw = Math.min(h * 1.9, (w / n) * 1.08) * (0.88 + rnd() * 0.12);
-    const ph = pw / 2;
-    const x = (i + 0.5) * (w / n) - pw / 2 + (rnd() - 0.5) * 60;
-    ctx.save();
-    ctx.translate(x + pw / 2, h * 0.52);
-    ctx.drawImage(piece, -pw / 2, -ph / 2, pw, ph);
-    ctx.restore();
-  }
-  const t = toTexture(c, { aniso: 8 });
-  t.flipY = true;
-  return t;
-}
 
 // ---------------------------------------------------------------------------
 // Arena: "SHIBUYA SKYDECK" — a rooftop court at golden hour.
@@ -330,8 +189,8 @@ export function buildRooftopArena(): Arena {
   inter.add(inter.tags, new TagSpot('SOUTH COPING', new THREE.Vector3(0, H + 0.55, -QZ - 4.65), 510));
   inter.add(inter.tags, new TagSpot('WEST BOX', new THREE.Vector3(-9.5, 1.95, 12.2), 520));
   inter.add(inter.tags, new TagSpot('EAST BOX', new THREE.Vector3(9.5, 1.95, -12.2), 530));
-  inter.add(inter.drones, new Drone(-25.8, -11, 11, 3.0));
-  inter.add(inter.drones, new Drone(25.8, -11, 11, 3.0));
+  inter.add(inter.drones, new Drone([new THREE.Vector3(-25.8, 1.35, -11), new THREE.Vector3(-25.8, 1.35, 11)], 3.0));
+  inter.add(inter.drones, new Drone([new THREE.Vector3(25.8, 1.35, -11), new THREE.Vector3(25.8, 1.35, 11)], 3.0));
   group.add(inter.group);
 
   // ---- hoops
@@ -371,7 +230,11 @@ export function buildRooftopArena(): Arena {
 
   const sky = group.getObjectByName('sky') as THREE.Mesh;
   return {
+    id: 'skydeck',
     name: 'SHIBUYA SKYDECK',
+    track: 'skydeck',
+    orbit: { rx: 40, rz: 32, h: 14 },
+    fog: { color: theme.fog, near: 70, far: 330 },
     world, group, hoops, theme, courtHalfLen, courtHalfWid, spawns, jumbo: dressing.jumbo,
     inter,
     ambientInteractives: true,
@@ -386,19 +249,6 @@ export function buildRooftopArena(): Arena {
   };
 }
 
-function fenceTexture(): THREE.CanvasTexture {
-  const [c, ctx] = canvas(64, 64);
-  ctx.strokeStyle = '#d8f6ff';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(0, 0); ctx.lineTo(64, 64);
-  ctx.moveTo(64, 0); ctx.lineTo(0, 64);
-  ctx.stroke();
-  ctx.fillStyle = '#ff2e88';
-  ctx.fillRect(0, 0, 64, 4);
-  const t = toTexture(c, { repeat: true });
-  return t;
-}
 
 function decorate(B: Batcher, group: THREE.Group, world: World, theme: SkyTheme, H: number, HX: number, HZ: number, SPAN: number, QZ: number) {
   const rnd = mulberry32(99);

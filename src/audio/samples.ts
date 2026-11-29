@@ -303,6 +303,94 @@ const whoosh = () => render(0.45, (c) => {
   n.connect(bp).connect(g).connect(c.destination); n.start(0);
 });
 
+
+// --- festival instruments (Matsuri) ---------------------------------------------
+
+const taiko = () => render(1.1, (c) => {
+  const o = c.createOscillator();
+  o.frequency.setValueAtTime(110, 0); o.frequency.exponentialRampToValueAtTime(52, 0.12); o.frequency.exponentialRampToValueAtTime(46, 1.0);
+  const g = c.createGain(); env(g, 0, 0.003, 1, 1.0);
+  const o2 = c.createOscillator(); o2.frequency.value = 148;
+  const g2 = c.createGain(); env(g2, 0, 0.002, 0.25, 0.35);
+  const sh = shaper(c, 2.0);
+  o.connect(g).connect(sh).connect(c.destination); o2.connect(g2).connect(c.destination);
+  o.start(0); o2.start(0); o.stop(1.1); o2.stop(1.1);
+  const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 0.12, 51);
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+  const ng = c.createGain(); env(ng, 0, 0.001, 0.8, 0.09);
+  n.connect(lp).connect(ng).connect(c.destination); n.start(0);
+});
+
+const shime = () => render(0.25, (c) => {
+  const o = c.createOscillator(); o.type = 'triangle';
+  o.frequency.setValueAtTime(520, 0); o.frequency.exponentialRampToValueAtTime(360, 0.05);
+  const g = c.createGain(); env(g, 0, 0.001, 0.7, 0.14);
+  o.connect(g).connect(c.destination); o.start(0); o.stop(0.25);
+  const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 0.06, 52);
+  const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2500; bp.Q.value = 1.5;
+  const ng = c.createGain(); env(ng, 0, 0.0005, 0.6, 0.04);
+  n.connect(bp).connect(ng).connect(c.destination); n.start(0);
+});
+
+const kane = () => render(0.5, (c) => {
+  const g = c.createGain(); env(g, 0, 0.001, 0.35, 0.45);
+  for (const f of [1870, 2950, 4420, 6100]) {
+    const o = c.createOscillator(); o.type = 'square'; o.frequency.value = f;
+    const og = c.createGain(); og.gain.value = 0.25;
+    o.connect(og).connect(g); o.start(0); o.stop(0.5);
+  }
+  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1500;
+  g.connect(hp).connect(c.destination);
+});
+
+/** Karplus-Strong plucked string at C4: koto-ish with a slight pitch bend and twang. */
+function koto(): AudioBuffer {
+  const sr = SR, dur = 1.6, f = 261.63;
+  const out = new AudioBuffer({ length: Math.ceil(dur * sr), sampleRate: sr, numberOfChannels: 1 });
+  const d = out.getChannelData(0);
+  const N = Math.round(sr / f);
+  const buf = new Float32Array(N);
+  let seed = 7;
+  for (let i = 0; i < N; i++) { seed = (seed * 9301 + 49297) % 233280; buf[i] = (seed / 233280) * 2 - 1; }
+  let idx = 0, last = 0;
+  for (let i = 0; i < d.length; i++) {
+    const cur = buf[idx];
+    const next = buf[(idx + 1) % N];
+    const v = 0.5 * (cur + next) * 0.996;
+    buf[idx] = v;
+    idx = (idx + 1) % N;
+    // brighter attack transient + body
+    const s = cur * (i < 300 ? 1.2 : 1);
+    d[i] = s * 0.8 + last * 0.2;
+    last = s;
+  }
+  let pk = 0;
+  for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i]));
+  for (let i = 0; i < d.length; i++) d[i] = (d[i] / pk) * 0.85 * Math.min(1, (d.length - i) / 2000);
+  return out;
+}
+
+const shaku = () => render(1.4, (c) => {
+  const C5 = 523.25;
+  const o = c.createOscillator(); o.frequency.value = C5;
+  const o2 = c.createOscillator(); o2.frequency.value = C5 * 2;
+  const vib = c.createOscillator(); vib.frequency.value = 5;
+  const vg = c.createGain(); vg.gain.setValueAtTime(0, 0); vg.gain.linearRampToValueAtTime(7, 0.6);
+  vib.connect(vg); vg.connect(o.frequency); vg.connect(o2.frequency);
+  const g = c.createGain();
+  g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(0.5, 0.09); g.gain.setValueAtTime(0.45, 1.0); g.gain.linearRampToValueAtTime(0, 1.4);
+  const g2 = c.createGain(); g2.gain.value = 0.12;
+  o.connect(g); o2.connect(g2).connect(g);
+  // breath
+  const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 1.4, 53);
+  const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = C5 * 2; bp.Q.value = 3;
+  const ng = c.createGain(); ng.gain.setValueAtTime(0.35, 0); ng.gain.exponentialRampToValueAtTime(0.06, 0.25); ng.gain.linearRampToValueAtTime(0, 1.4);
+  n.connect(bp).connect(ng).connect(c.destination);
+  g.connect(c.destination);
+  o.start(0); o2.start(0); vib.start(0); n.start(0);
+  o.stop(1.4); o2.stop(1.4); vib.stop(1.4);
+});
+
 export async function buildSampleBank(onProgress?: (p: number) => void): Promise<SampleBank> {
   const jobs: [string, () => Promise<AudioBuffer>][] = [
     ['kick', kick], ['snare', () => snare(190, 0.9, 0.24)], ['snare2', () => snare(240, 1, 0.16)], ['rim', () => snare(420, 0.4, 0.05)],
@@ -311,6 +399,7 @@ export async function buildSampleBank(onProgress?: (p: number) => void): Promise
     ['slap', slapBass], ['sub', subBass], ['ep', epiano], ['brass', brass], ['orch', orchHit], ['wah', wahGuitar], ['lead', lead], ['pad', pad],
     ['riser', riser], ['vinyl', vinyl],
     ['thump', () => thump(70, 0.25)], ['land', () => thump(55, 0.18)], ['bounce', () => thump(110, 0.14)],
+    ['taiko', taiko], ['shime', shime], ['kane', kane], ['shaku', shaku],
     ['clank', clank], ['swish', swish], ['grind', grindLoop], ['roll', rollLoop], ['whoosh', whoosh],
     ['blipHi', () => blip(880)], ['blipLo', () => blip(440)], ['ding', () => blip(1320, 0.3, 'triangle')], ['tick', () => blip(2000, 0.03)],
   ];
@@ -324,6 +413,7 @@ export async function buildSampleBank(onProgress?: (p: number) => void): Promise
     done += batch.length;
     onProgress?.(done / jobs.length);
   }
+  bank.koto = koto();
   // tame anything that renders hotter than full scale
   for (const b of Object.values(bank)) {
     for (let ch = 0; ch < b.numberOfChannels; ch++) {

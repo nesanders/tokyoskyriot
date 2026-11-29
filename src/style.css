@@ -171,3 +171,6 @@ table.ctrl td:first-child { color: var(--cya); }
 .ptrack { width: 120px; height: 6px; background: rgba(255,255,255,.15); margin-top: 3px; }
 .pfill { height: 100%; background: var(--pc, #fff); transform-origin: left; }
 @media (max-width: 700px) { .power { bottom: auto; top: 110px; left: 8px; } }
+
+.arenablurb { font-family: sans-serif; font-size: 13px; line-height: 1.6; max-width: 620px; }
+.arenablurb b { color: var(--yel); font-family: var(--block); font-weight: normal; }

@@ -17,6 +17,7 @@ import type { Sequencer } from '../audio/sequencer';
 import { inked, toon } from '../render/toon';
 import type { InteractHooks, PowerType, TagSpot } from '../world/interactive';
 import { POWER_COLORS } from '../world/interactive';
+import { beatClock } from './anim';
 
 export type Mode = 'match' | 'freeskate';
 type State = 'intro' | 'play' | 'scored' | 'end';
@@ -136,7 +137,7 @@ export class Game implements GameCtx {
     this.possTeam = -1;
     this.overtime = false;
     this.arena.inter.reset();
-    this.o.hud.setTags(0, 0);
+    this.o.hud.setTags(0, 0, this.arena.inter.tags.length);
     this.camera.snapBehind(this.human);
     if (this.o.mode === 'freeskate') {
       this.state = 'play';
@@ -431,23 +432,41 @@ export class Game implements GameCtx {
       this.sfx('trick', at);
       if (s.isHuman) { s.addTrick(this, 'BOOST RING', 40); this.camera.shake(0.05, 0.15); }
     },
-    launch: (s, at) => {
-      if (!s.launch(this, 12.8, 6.5)) return;
+    launch: (s, at, pad) => {
+      // taiko drums: strike on the beat for a much bigger launch
+      const beatPh = beatClock.beats - Math.floor(beatClock.beats);
+      const onBeat = pad?.style === 'drum' && (beatPh < 0.2 || beatPh > 0.85);
+      const vy = onBeat ? 16 : 12.8;
+      if (!s.launch(this, vy, 6.5)) return;
       // pads by a hoop are tuned: if you're heading at the rim, the arc peaks right in front of it
       const hoop = at.x > 0 ? this.arena.hoops[1] : this.arena.hoops[0];
       tmp.set(hoop.rim.x + hoop.toCourt * 0.9 - s.pos.x, 0, hoop.rim.z - s.pos.z);
       const d = tmp.length();
       const hs = Math.hypot(s.vel.x, s.vel.z);
-      if (d > 0.5 && hs > 0.5 && (s.vel.x * tmp.x + s.vel.z * tmp.z) / (hs * d) > 0.35) {
-        const tApex = 12.8 / PHYS.gravity;
+      if (d > 0.5 && d < 13 && hs > 0.5 && (s.vel.x * tmp.x + s.vel.z * tmp.z) / (hs * d) > 0.35) {
+        const tApex = vy / PHYS.gravity;
         const sp = Math.min(d / tApex, 14);
         s.vel.x = (tmp.x / d) * sp; s.vel.z = (tmp.z / d) * sp;
         s.facing = Math.atan2(s.vel.x, s.vel.z);
       }
-      this.particles.burst(at, 18, [new THREE.Color(0xff2e88), new THREE.Color(0xffffff)], 6, 0.6, 6);
-      this.o.audio?.fx('thump', 0.7, 1.8);
+      const cols = pad?.style === 'drum' ? [new THREE.Color(0xffd27a), new THREE.Color(0xff3d3d)] : [new THREE.Color(0xff2e88), new THREE.Color(0xffffff)];
+      this.particles.burst(at, onBeat ? 40 : 18, cols, onBeat ? 9 : 6, 0.6, 6);
+      if (pad?.style === 'drum') { this.o.audio?.fx('tomL', onBeat ? 1 : 0.7, onBeat ? 0.8 : 1); this.o.audio?.fx('kick', 0.6, 0.7); }
+      else this.o.audio?.fx('thump', 0.7, 1.8);
       this.o.audio?.fx('whoosh', 0.6, 1.3);
-      if (s.isHuman) this.camera.shake(0.12, 0.2);
+      if (onBeat) {
+        s.addTrick(this, 'ON BEAT!', 220);
+        if (s.isHuman) { this.o.hud.call('ON BEAT!'); this.o.overlay.doFlash('#ffd27a', 0.2); }
+      }
+      if (s.isHuman) this.camera.shake(onBeat ? 0.2 : 0.12, 0.2);
+    },
+    geyser: (s, at) => {
+      if (!s.launch(this, 15.5, 0)) return;
+      s.vel.x *= 0.6; s.vel.z *= 0.6;
+      s.addTrick(this, 'GEYSER', 120);
+      this.particles.burst(at, 30, [new THREE.Color(0x9ff4ff), new THREE.Color(0xffffff)], 7, 0.8, 9);
+      this.o.audio?.fx('whoosh', 0.8, 0.7);
+      if (s.isHuman) { this.camera.shake(0.18, 0.25); this.o.hud.call('GEYSER!'); }
     },
     power: (s, type, at) => this.applyPower(s, type, at),
     tag: (spot, s) => this.onTag(spot, s),
@@ -497,7 +516,7 @@ export class Game implements GameCtx {
     this.o.audio?.fx('scr4', 0.4, 1.2);
     this.particles.burst(spot.pos, 25, [new THREE.Color(s.team === 0 ? COLORS.teamA.main : COLORS.teamB.main), new THREE.Color(0xffffff)], 5, 0.8, 3);
     const [a, b] = this.arena.inter.tagCounts();
-    this.o.hud.setTags(a, b);
+    this.o.hud.setTags(a, b, this.arena.inter.tags.length);
     const terr = (s.team === 0 ? a : b) === 3;
     if (terr) {
       this.o.hud.announce('TERRITORY!', s.team === 0 ? COLORS.teamA.css : COLORS.teamB.css, `${s.team === 0 ? COLORS.teamA.short : COLORS.teamB.short} own the deck • shots + boost up`);
@@ -615,6 +634,10 @@ export class Game implements GameCtx {
     for (const s of this.skaters) s.update(dt, this);
     this.collideSkaters();
     this.arena.inter.update(dt, this.time, this.skaters, this.hooks);
+    for (const gy of this.arena.inter.geysers) {
+      const b = this.ball;
+      if (gy.active && b.free && Math.hypot(b.pos.x - gy.pos.x, b.pos.z - gy.pos.z) < gy.r && b.pos.y < 2.5 && b.vel.y < 6) b.vel.y = 13 + Math.random() * 3;
+    }
     // team buffs: territory (3+ tags) and a catch-up boost for the trailing side
     for (const s of this.skaters) {
       const behind = this.o.mode === 'match' ? this.score[1 - s.team] - this.score[s.team] : 0;
@@ -836,6 +859,7 @@ export class Game implements GameCtx {
       if (shot.shooter) shot.shooter.addTrick(this, pts >= 3 ? 'FROM DOWNTOWN' : 'SCORE', pts * 80);
     }
     hoop.swish();
+    this.arena.onScore?.(scorerTeam, hoop.rim);
     if (shot && !shot.dunk) {
       shot.shooter.model.animator.trigger('celebrate');
       for (const m of this.skaters) if (m.team === shot.team && m !== shot.shooter && Math.random() < 0.5) setTimeout(() => m.model.animator.trigger('celebrate'), 200 + Math.random() * 400);

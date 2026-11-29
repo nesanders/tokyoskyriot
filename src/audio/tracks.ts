@@ -328,4 +328,103 @@ export const RADIO_888: Track = {
   loopTo: 0,
 };
 
-export const MATCH_TRACKS = [SKYDECK_BOUNCE, NEON_EXPRESS];
+
+// ---------------------------------------------------------------------------
+// 4. MATSURI BREAKS — 128 BPM, D (miyako-bushi flavour). Taiko, koto, shakuhachi over breaks.
+// ---------------------------------------------------------------------------
+const DM9b = 'F3+A3+C4+E4', BBM7b = 'A3+D4+F4', A7B9 = 'G3+Bb3+C#4', GM9b = 'Bb3+D4+F4+A4', EBM7b = 'D4+G4+Bb4';
+const comp = (c: string) => `. . ${c} - . . . ${c}? . . ${c} - . . . .`;
+
+export const MATSURI_BREAKS: Track = {
+  id: 'matsuri', title: 'MATSURI BREAKS', artist: 'TAIKO DIGITAL', bpm: 128, swing: 0.08,
+  patterns: {
+    brk: { ch: 'drums', sample: 'brkFunk', slices: 16, srcBpm: 120, gain: 0.85, grid:
+      '0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 | 0 1 2 3 4 5 6 7 8 9 10 11 4 5 14~2 15~4' },
+    brkB: { ch: 'drums', sample: 'brkFunk', slices: 16, srcBpm: 120, gain: 0.85, grid:
+      '0 1 2 3 4 5 6 7 0 1 10 11 12 13 14 15 | 0 1 2 3 4 4 6 7 8 9 10 11 4~2 . 12~4 .' },
+    kick: { ch: 'drums', sample: 'kickReal', gain: 0.55, grid: 'X . . . . . . . X . . . . . . . | X . . . . . . x X . . . . . . .' },
+    taiko: { ch: 'drums', sample: 'taiko', gain: 0.9, grid: 'X . . . . . x . X . . . . . . . | X . . x . . x . X . x . X . X X' },
+    taikoHalf: { ch: 'drums', sample: 'taiko', gain: 0.9, grid: 'X . . . . . . . . . . . X . . . | X . . . . . . . . . . . X . x x' },
+    taikoSolo: { ch: 'drums', sample: 'taiko', gain: 1, grid: 'X . x x X . x . X x . x X . X X' },
+    taikoIntro: { ch: 'drums', sample: 'taiko', grid: [
+      'X . . . . . . . . . . . . . . .', 'X . . . . . . . . . . . . . . .',
+      'X . . . . . . . X . . . . . . .', 'X . . X . . X . X . X . X X X X'].join(' | ') },
+    shime: { ch: 'perc', sample: 'shime', gain: 0.6, pan: 0.3, grid: 'x . o o x . o . x . o o x . o x' },
+    shimeDrop: { ch: 'perc', sample: 'shime', gain: 0.7, pan: 0.3, grid: 'x o x o x o x x x o x o x x x x' },
+    kane: { ch: 'perc', sample: 'kane', gain: 0.4, pan: -0.35, grid: 'X . . . x . . . X . . . x . x .' },
+    crash: { ch: 'perc', sample: 'crash', grid: at(0, 8, 'X ' + rest(1).slice(2)), gain: 0.6 },
+    // --- harmony
+    bassA: { ch: 'bass', sample: 'slap', legato: true, grid: [
+      'D2! . D3? . . D2 . C2 D2 . . F2 . A1 C2 .', 'D2! . D3? . . D2 . C2 D2 . . F2 . A1 C2 .',
+      'Bb1! . Bb2? . . Bb1 . A1 Bb1 . . D2 . F1 A1 .', 'A1! . A2? . . A1 . G1 A1 . . C#2 . E1 G1 .',
+    ].join(' | ') },
+    bassB: { ch: 'bass', sample: 'slap', legato: true, grid: [
+      'G1! . G2? . . G1 . F1 G1 . . Bb1 . D2 F2 .', 'A1! . A2? . . A1 . G1 A1 . . C#2 . E1 G1 .',
+      'D2! . D3? . . D2 . C2 D2 . . F2 . A1 C2 .', 'Eb2! . Eb3? . . Eb2 . D2 Eb2 . . G2 . Bb1 D2 .',
+    ].join(' | ') },
+    bassC: { ch: 'bass', sample: 'sub', legato: true, gain: 0.8, grid: [
+      'Bb1! - - - - - - - . . Bb1 - - - . .', 'Eb2! - - - - - - - . . Eb2 - - - . .',
+      'G1! - - - - - - - . . G1 - - - . .', 'A1! - - - - - - - . . A1 - C#2 - E2 -',
+    ].join(' | ') },
+    epA: { ch: 'keys', sample: 'ep', legato: true, gain: 0.8, grid: [comp(DM9b), comp(DM9b), comp(BBM7b), comp(A7B9)].join(' | ') },
+    epB: { ch: 'keys', sample: 'ep', legato: true, gain: 0.7, grid: [comp(GM9b), comp(A7B9), comp(DM9b), comp(EBM7b)].join(' | ') },
+    epC: { ch: 'keys', sample: 'ep', legato: true, grid: [`${BBM7b} - - - - - - - - - - - - - - -`, `${EBM7b} - - - - - - - - - - - - - - -`, `${GM9b} - - - - - - - - - - - - - - -`, `${A7B9} - - - - - - - - - - - - - - -`].join(' | ') },
+    brassB: { ch: 'brass', sample: 'brass', legato: true, grid: [
+      'Bb4+D5+G5! - . . . . . Bb4+D5+G5? . . Bb4+D5+G5! . . . . .', 'A4+C#5+E5! - . . . . . A4+C#5+E5? . . A4+C#5+E5! . . . . .',
+      'A4+D5+F5! - . . . . . A4+D5+F5? . . A4+D5+F5! . . . . .', 'Bb4+Eb5+G5! - . Bb4+Eb5+G5! - . . . . . . . . . . .',
+    ].join(' | ') },
+    // --- melody: koto riffs + shakuhachi lines
+    kotoA: { ch: 'guitar', sample: 'koto', grid: [
+      'D5 . Eb5 . G5 . A5 Bb5 A5 . G5 . Eb5 . D5 .', 'A4 . . D5 . . Eb5 . D5 . A4 . G4 . A4 .',
+      'D5 . Eb5 . G5 . A5 Bb5 D6 . Bb5 . A5 . G5 .', 'A5 . G5 . Eb5 . D5 . Eb5 D5 A4 . G4 . A4 .',
+    ].join(' | ') },
+    kotoSolo: { ch: 'guitar', sample: 'koto', gain: 1.1, grid: [
+      'D6 Bb5 A5 G5 A5 . D5 . Eb5 D5 Eb5 G5 A5 . . .', 'Bb5 A5 G5 Eb5 D5 . A4 . D5 . Eb5 . G5 A5 Bb5 .',
+      'D6 . D6 . Bb5 A5 G5 . A5 . A5 . G5 Eb5 D5 .', 'Eb5 D5 Bb4 A4 G4 . A4 . D5 . . . . . . .',
+    ].join(' | ') },
+    shakuB: { ch: 'lead', sample: 'shaku', legato: true, gain: 0.9, grid: [
+      'D5 - - - - - Eb5 - D5 - - - Bb4 - A4 -', 'A4 - - - - - - - G4 - A4 - C#5 - E5 -',
+      'F5 - - - E5 - D5 - - - A4 - - - C5 -', 'Bb4 - - - - - - - G4 - - - D5 - - -',
+    ].join(' | ') },
+    shakuIntro: { ch: 'lead', sample: 'shaku', legato: true, gain: 0.9, grid: [
+      'D5 - - - - - - - - - - - - - - -', 'A4 - - - - - - - - - - - - - - -', 'Bb4 - - - - - - - - - - - - - - -', 'A4 - - - - - - - Eb5 - - - D5 - - -'].join(' | ') },
+    soulB: { ch: 'pad', sample: 'soulBb', legato: true, gain: 0.45, grid:
+      'D4 - - - - - - - - - - - - - - - | C#4 - - - - - - - - - - - - - - - | D4 - - - - - - - - - - - - - - - | D4 - - - - - - - - - - - - - - -' },
+    // --- vocals
+    voxA: { ch: 'vox', grid: [
+      'heyF! . . . . . . . heyF . . . . . . .', '. . . . . . . . . . . . ohyeah . . .',
+      'scatDa . scatDa . . . scatBap . . . . . . . . .', 'letsgo! . . . . . . . yeah~4 . . . heyF2 . . .',
+    ].join(' | ') },
+    voxB: { ch: 'vox', grid: [
+      'woohoo . . . . . . . . . . . heyF . heyF .', 'ahYeah . . . . . . . . . . . . . . .',
+      'ohyeah3 . . . . . . . heyF~2 . heyF~2 . heyF~4 . . .', 'yeah! . . . . . . . fresh . . . yeah^5~4 . . .',
+    ].join(' | ') },
+    voxC: { ch: 'vox', grid: [
+      'heyF! . . . . . . . . . . . . . . .', 'woohoo . . . . . . . . . . . . . . .',
+      'heyF! . . . heyF2 . . . . . . . . . . .', 'alright . . . . . . . . . . . . . . .',
+    ].join(' | ') },
+    voxDrop: { ch: 'vox', grid: 'heyF~2 . heyF~2 . heyF~4 . heyF~4 . . . . . . . . . | ohMyGod . . . . . . . . . . . . . . .' },
+    voxOutro: { ch: 'vox', grid: ['ahYeah . . . . . . . . . . . . . . .', rest(2), 'scrRec . . . . . . . . . . . . . . .'].join(' | ') },
+    scr: { ch: 'fx', grid: at(7, 8, 'scr2 . . . scr4 scr4 . . scr1 . . . scr5 . . .'), gain: 0.8 },
+    riser: { ch: 'fx', grid: at(2, 4, 'riser ' + rest(1).slice(2)), gain: 0.7 },
+  },
+  song: [
+    { name: 'intro', bars: 4, play: ['taikoIntro', 'kotoA', 'shakuIntro', 'riser'] },
+    { name: 'A', bars: 8, play: ['brk', 'kick', 'taiko', 'shime', 'crash', 'scr', 'bassA', 'epA', 'kotoA', 'voxA'] },
+    { name: 'B', bars: 8, play: ['brkB', 'kick', 'taiko', 'shime', 'kane', 'crash', 'scr', 'bassB', 'epB', 'brassB', 'shakuB', 'voxB', 'soulB'] },
+    { name: 'A2', bars: 8, play: ['brk', 'kick', 'taiko', 'shime', 'kane', 'crash', 'scr', 'bassA', 'epA', 'kotoA', 'voxA', 'shakuIntro'] },
+    { name: 'C', bars: 8, play: ['taikoHalf', 'kane', 'crash', 'bassC', 'epC', 'voxC', 'shakuB'] },
+    { name: 'drop', bars: 4, play: ['taikoSolo', 'shimeDrop', 'kane', 'voxDrop', 'riser'] },
+    { name: 'solo', bars: 8, play: ['brk', 'kick', 'taiko', 'shime', 'crash', 'bassA', 'epA', 'kotoSolo'] },
+    { name: 'B2', bars: 8, play: ['brkB', 'kick', 'taiko', 'shime', 'kane', 'crash', 'scr', 'bassB', 'epB', 'brassB', 'shakuB', 'voxB', 'soulB', 'kotoA'] },
+    { name: 'C2', bars: 8, play: ['brk', 'taikoHalf', 'kane', 'crash', 'bassC', 'epC', 'voxC', 'kotoSolo'] },
+    { name: 'drop2', bars: 4, play: ['taikoSolo', 'shimeDrop', 'kane', 'voxDrop', 'riser'] },
+    { name: 'A3', bars: 8, play: ['brk', 'kick', 'taiko', 'shime', 'kane', 'crash', 'scr', 'bassA', 'epA', 'kotoA', 'voxA'] },
+    { name: 'B3', bars: 8, transpose: 2, play: ['brkB', 'kick', 'taiko', 'shime', 'kane', 'crash', 'scr', 'bassB', 'epB', 'brassB', 'shakuB', 'voxB', 'soulB'] },
+    { name: 'B4', bars: 8, transpose: 2, play: ['brkB', 'kick', 'taiko', 'shimeDrop', 'kane', 'crash', 'scr', 'bassB', 'epB', 'brassB', 'kotoSolo', 'voxB', 'soulB'] },
+    { name: 'outro', bars: 4, play: ['taikoIntro', 'kotoA', 'shakuIntro', 'voxOutro'] },
+  ],
+  loopTo: 1,
+};
+
+export const MATCH_TRACKS = [SKYDECK_BOUNCE, NEON_EXPRESS, MATSURI_BREAKS];

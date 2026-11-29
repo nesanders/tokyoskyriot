@@ -5,6 +5,7 @@ export interface MenuItem {
   action?: () => void;
   value?: () => string;
   change?: (dir: number) => void; // left/right for options
+  focus?: () => void; // called when the item becomes selected
 }
 
 export interface MenuScreen {
@@ -15,6 +16,7 @@ export interface MenuScreen {
   cls?: string;
   back?: () => void;
   html?: string; // extra content (e.g. controls table)
+  startAt?: number;
 }
 
 /** Keyboard / gamepad / pointer navigable menu with graffiti styling. */
@@ -38,9 +40,11 @@ export class Menu {
 
   show(s: MenuScreen) {
     this.screen = s;
-    this.sel = 0;
+    this.sel = s.startAt ?? 0;
     this.lockT = 0.3;
     this.render();
+    this.lastFocus = -1;
+    this.refresh();
     this.root.classList.remove('hidden');
   }
 
@@ -84,8 +88,10 @@ export class Menu {
     this.root.appendChild(panel);
   }
 
+  private lastFocus = -1;
   refresh() {
     if (!this.screen) return;
+    if (this.sel !== this.lastFocus) { this.lastFocus = this.sel; this.screen.items[this.sel]?.focus?.(); }
     const rows = this.root.querySelectorAll('.mitem');
     rows.forEach((r, i) => {
       r.classList.toggle('sel', i === this.sel);

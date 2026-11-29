@@ -10,7 +10,7 @@ export interface PlayOpts {
 
 /** Root note (MIDI) each tonal sample was rendered at. */
 export const SAMPLE_ROOT: Record<string, number> = {
-  slap: 36, sub: 36, ep: 60, brass: 60, lead: 60, pad: 60, orch: 48, wah: 48,
+  slap: 36, sub: 36, ep: 60, brass: 60, lead: 60, pad: 60, orch: 48, wah: 48, koto: 60, shaku: 72,
 };
 
 const CHANNELS: Record<string, { gain: number; pan: number; delay: number; verb: number }> = {

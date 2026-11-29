@@ -35,6 +35,17 @@ npm run preview    # serve the build
 A full FUNK meter makes your next shot or dunk a guaranteed **+1 Funk Shot**. Land spins cleanly,
 because bailing drops the ball. Rails and kickers feed straight into air dunks.
 
+## Courts
+
+| Court | Look | Layout & gimmicks | Track |
+|---|---|---|---|
+| **Shibuya Skydeck** | Golden-hour rooftop | Quarter-pipe bowl, rail ring, funboxes, wall boards, launch pads, patrol drones | Skydeck Bounce |
+| **Canal Underpass** | Rainy night storm drain under a highway | Huge carving banks, high pipe gap rails, current lanes that sweep you along, timed centre geyser, overpass pillars, trash barges | Neon Express |
+| **Matsuri Shrine** | Festival night with lanterns and fireworks | Stone stair terraces with stair rails, giant torii whose beams are rails, taiko drums (bigger launch **on the beat**), kagura stages, parade float | Matsuri Breaks |
+
+Pick a court from Quick Match or Free Skate. Shared builders live in `src/world/kit.ts`; each court has its own file
+(`arena.ts`, `canal.ts`, `shrine.ts`) and is registered in `src/world/arenas.ts`.
+
 ## The deck (arena interaction)
 
 - **Launch pads** by each hoop: air dunks and alley-oop setups

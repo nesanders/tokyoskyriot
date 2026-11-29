@@ -6,7 +6,24 @@ import { windowsTexture, neonSign, toTexture, FONT_JP, FONT_BLOCK } from './text
 export interface SkyTheme {
   top: string; mid: string; horizon: string; sun: string; sunDir: THREE.Vector3;
   building: string; buildingAlt: string; fog: string;
+  /** 0..1 star field */ stars?: number;
+  /** retro sun stripes */ stripes?: boolean;
+  /** sun/moon disc size (cosine threshold) */ sunSize?: number;
+  /** window light fraction multiplier for the skyline */ windows?: number;
+  /** cloud strength */ clouds?: number;
 }
+
+export const NIGHT: SkyTheme = {
+  top: '#02030c', mid: '#121a46', horizon: '#46287a', sun: '#e8f4ff',
+  sunDir: new THREE.Vector3(0.45, 0.42, -0.78).normalize(),
+  building: '#1a1f45', buildingAlt: '#11153a', fog: '#1a1c42', stars: 1, stripes: false, sunSize: 0.9985, windows: 1.6, clouds: 0.35,
+};
+
+export const DUSK: SkyTheme = {
+  top: '#1a0838', mid: '#8a2266', horizon: '#ff7a33', sun: '#ffd27a',
+  sunDir: new THREE.Vector3(0.62, 0.07, -0.78).normalize(),
+  building: '#3a1f50', buildingAlt: '#2a1440', fog: '#6a2e62', stars: 0.4, stripes: true, sunSize: 0.9955, windows: 1.2, clouds: 0.8,
+};
 
 export const SUNSET: SkyTheme = {
   top: '#2b1d8f', mid: '#ff4fa3', horizon: '#ffc15e', sun: '#fff3b0',
@@ -28,6 +45,10 @@ export function makeSky(theme: SkyTheme): THREE.Mesh {
       uSun: { value: new THREE.Color(theme.sun) },
       uSunDir: { value: theme.sunDir.clone() },
       uTime: { value: 0 },
+      uStars: { value: theme.stars ?? 0 },
+      uStripes: { value: theme.stripes === false ? 0 : 1 },
+      uSunSize: { value: theme.sunSize ?? 0.9965 },
+      uClouds: { value: theme.clouds ?? 0.55 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -38,7 +59,7 @@ export function makeSky(theme: SkyTheme): THREE.Mesh {
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uTop, uMid, uHor, uSun, uSunDir;
-      uniform float uTime;
+      uniform float uTime, uStars, uStripes, uSunSize, uClouds;
       varying vec3 vDir;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
       void main() {
@@ -51,14 +72,14 @@ export function makeSky(theme: SkyTheme): THREE.Mesh {
         col = mix(col, uTop, smoothstep(0.4, 1.0, tq));
         // sun with rings
         float sd = dot(normalize(vDir), uSunDir);
-        float sun = step(0.9965, sd);
+        float sun = step(uSunSize, sd);
         float ring1 = step(0.992, sd) * (1.0 - step(0.9945, sd));
         float glow = smoothstep(0.93, 1.0, sd);
         col = mix(col, uSun, glow * 0.35);
         col = mix(col, uSun, ring1 * 0.6);
         col = mix(col, uSun, sun);
         // sun stripes (retro bands across lower half)
-        if (sun > 0.5 && vDir.y < uSunDir.y) {
+        if (uStripes > 0.5 && sun > 0.5 && vDir.y < uSunDir.y) {
           float band = step(0.5, fract((uSunDir.y - vDir.y) * 140.0));
           col = mix(col, uMid, band * 0.85 * smoothstep(0.0, 0.03, uSunDir.y - vDir.y));
         }
@@ -72,7 +93,16 @@ export function makeSky(theme: SkyTheme): THREE.Mesh {
         float seg = fract((az + off) / 1.3);
         float cloud = step(seg, len) * step(0.35, fr) * step(fr, 0.62) * step(0.08, h) * step(h, 0.55);
         cloud *= step(0.45, hash(vec2(row, floor((az + off) / 1.3))));
-        col = mix(col, mix(uSun, uMid, 0.35), cloud * 0.55);
+        col = mix(col, mix(uSun, uMid, 0.35), cloud * uClouds);
+        // stars
+        if (uStars > 0.0) {
+          vec2 sp = vec2(atan(vDir.z, vDir.x) * 120.0, h * 160.0);
+          vec2 cell = floor(sp);
+          float r = hash(cell);
+          float tw = 0.6 + 0.4 * sin(uTime * 2.0 + r * 40.0);
+          float st = step(0.985, r) * step(length(fract(sp) - 0.5), 0.18) * smoothstep(0.08, 0.35, h);
+          col += vec3(st * tw * uStars);
+        }
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
@@ -87,16 +117,16 @@ export function makeSky(theme: SkyTheme): THREE.Mesh {
  * Distant Tokyo-ish skyline: three instanced building batches + neon billboards +
  * a lattice radio tower. All low-poly, one draw call per batch.
  */
-export function makeSkyline(theme: SkyTheme, innerR = 68, outerR = 270): THREE.Group {
+export function makeSkyline(theme: SkyTheme, innerR = 68, outerR = 270, heightScale = 1, tower_ = true): THREE.Group {
   const g = new THREE.Group();
   g.name = 'skyline';
   const rnd = mulberry32(1337);
   const box = new THREE.BoxGeometry(1, 1, 1);
   box.translate(0, 0.5, 0);
   const batches = [
-    { tex: windowsTexture(1, 6, 12, 0.35), color: theme.building, count: 70 },
-    { tex: windowsTexture(2, 10, 24, 0.28, '#b8f6ff'), color: theme.buildingAlt, count: 70 },
-    { tex: windowsTexture(3, 4, 8, 0.5, '#ffb35c'), color: theme.building, count: 50 },
+    { tex: windowsTexture(1, 6, 12, Math.min(0.9, 0.35 * (theme.windows ?? 1))), color: theme.building, count: 70 },
+    { tex: windowsTexture(2, 10, 24, Math.min(0.9, 0.28 * (theme.windows ?? 1)), '#b8f6ff'), color: theme.buildingAlt, count: 70 },
+    { tex: windowsTexture(3, 4, 8, Math.min(0.9, 0.5 * (theme.windows ?? 1)), '#ffb35c'), color: theme.building, count: 50 },
   ];
   const dummy = new THREE.Object3D();
   for (const b of batches) {
@@ -110,7 +140,7 @@ export function makeSkyline(theme: SkyTheme, innerR = 68, outerR = 270): THREE.G
       const w = 8 + rnd() * 18;
       const d = 8 + rnd() * 18;
       const far = (r - innerR) / (outerR - innerR);
-      const hgt = 12 + rnd() * 45 + far * 70 * rnd();
+      const hgt = (12 + rnd() * 45 + far * 70 * rnd()) * heightScale;
       dummy.position.set(Math.cos(a) * r, -14, Math.sin(a) * r);
       dummy.rotation.set(0, Math.round(rnd() * 4) * (Math.PI / 2) + (rnd() - 0.5) * 0.3, 0);
       dummy.scale.set(w, hgt, d);
@@ -160,6 +190,6 @@ export function makeSkyline(theme: SkyTheme, innerR = 68, outerR = 270): THREE.G
   spire.position.y = segs * 12 + 10;
   tower.add(spire);
   tower.position.set(-150, -14, -120);
-  g.add(tower);
+  if (tower_) g.add(tower);
   return g;
 }

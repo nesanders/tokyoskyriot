@@ -4,7 +4,8 @@ import '@fontsource/rubik-mono-one';
 import './style.css';
 import * as THREE from 'three';
 import { Input } from './core/input';
-import { buildRooftopArena } from './world/arena';
+import { ARENAS, getArena } from './world/arenas';
+import type { Arena } from './world/kit';
 import { Game, Mode } from './game/game';
 import { RAIDERS, KOI } from './game/roster';
 import { HUD } from './ui/hud';
@@ -21,7 +22,7 @@ import { GAME_TITLE, GAME_SUBTITLE, MATCH } from './config';
 // ---------------------------------------------------------------------------
 // settings
 // ---------------------------------------------------------------------------
-interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; }
+interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; arena?: string; }
 const QUALITY = ['AUTO', 'LOW', 'MEDIUM', 'HIGH'];
 // AUTO = MEDIUM effects with dynamic resolution
 const DIFF = ['CHILL', 'STREET', 'LEGEND'];
@@ -64,7 +65,8 @@ input.invertY = settings.invertY;
 const touch = new TouchControls(app, input);
 
 const scene = new THREE.Scene();
-let arena: ReturnType<typeof buildRooftopArena>;
+let arena: Arena;
+let arenaId = 'skydeck';
 let audio: AudioEngine | null = null;
 let music: Sequencer | null = null;
 let game: Game | null = null;
@@ -79,9 +81,7 @@ async function init() {
   ]).catch(() => undefined);
   progress(0.15, 'spraying the walls…');
   await new Promise((r) => setTimeout(r, 30));
-  arena = buildRooftopArena();
-  scene.add(arena.group);
-  scene.fog = new THREE.Fog(arena.theme.fog, 70, 330);
+  setArena(settings.arena ?? 'skydeck');
   applyQuality();
   progress(0.35, 'sampling the breaks…');
   try {
@@ -124,6 +124,32 @@ const uiSelect = () => audio?.fx('scr4', 0.35, 1.1);
 menu.onMove = uiBlip;
 menu.onSelect = uiSelect;
 
+function setArena(id: string) {
+  if (arena && arenaId === id) return;
+  if (arena) scene.remove(arena.group);
+  arenaId = id;
+  arena = getArena(id);
+  arena.ambientInteractives = true;
+  scene.add(arena.group);
+  scene.fog = new THREE.Fog(arena.fog.color, arena.fog.near, arena.fog.far);
+  applyQuality();
+  renderer.compile(scene, menuCam);
+}
+
+function arenaMenu(mode: Mode) {
+  const items = ARENAS.map((a) => ({
+    label: a.name,
+    focus: () => setArena(a.id),
+    action: () => { settings.arena = a.id; saveSettings(settings); setArena(a.id); startGame(mode); },
+  }));
+  menu.show({
+    title: 'CHOOSE A COURT', subtitle: mode === 'match' ? 'QUICK MATCH • 3 v 3' : 'FREE SKATE', back: mainMenu,
+    items: [...items, { label: 'BACK', action: mainMenu }],
+    html: `<div class="arenablurb">${ARENAS.map((a) => `<div><b>${a.name}</b> — ${a.blurb}</div>`).join('')}</div>`,
+    startAt: Math.max(0, ARENAS.findIndex((a) => a.id === arenaId)),
+  });
+}
+
 function mainMenu() {
   hud.show(false);
   touch.show(false);
@@ -131,8 +157,8 @@ function mainMenu() {
   menu.show({
     title: `<span class="t0">${GAME_TITLE.split(' ')[0]}</span>${GAME_TITLE.split(' ').slice(1).join(' ')}`, subtitle: GAME_SUBTITLE, cls: 'main',
     items: [
-      { label: 'QUICK MATCH', action: () => startGame('match') },
-      { label: 'FREE SKATE', action: () => startGame('freeskate') },
+      { label: 'QUICK MATCH', action: () => arenaMenu('match') },
+      { label: 'FREE SKATE', action: () => arenaMenu('freeskate') },
       { label: 'HOW TO PLAY', action: () => howTo(mainMenu) },
       { label: 'SETTINGS', action: () => settingsMenu(mainMenu) },
     ],
@@ -161,7 +187,10 @@ Land jumps <i>straight</i>. Bail mid-spin and you drop the ball. Rails and kicke
 <b>ALLEY-OOP</b> (3 pts); with the ball, PASS to a flying teammate for the same. Skate fast beside the <b>wall-ride boards</b> and jump to ride them, then jump again to kick off.
 <b>Boost rings</b> give a burst of speed. <b>Rails are solid</b>: jump onto them, or brush one at speed to hop on automatically. The centre <b>rail ring</b> (open at both ends) and the funbox ledges chain grinds. Grab <b>power-ups</b>: TURBO (endless boost), MAGNET (steals and catches),
 FUNK (instant Funk), QUAKE (knocks back nearby rivals). Skate through the four <b>TAG</b> spots; hold three for <b>TERRITORY</b>, which boosts shooting and recharge.
-Watch out for the patrol <b>drones</b> behind the baselines. The trailing team recharges faster.
+Watch out for the patrol <b>drones</b> behind the baselines. The trailing team recharges faster.<br/><br/>
+<b>Courts:</b> <b>Canal Underpass</b> has water <b>currents</b> that sweep you along the banks, high <b>pipe rails</b> across the court, and a centre <b>geyser</b> that erupts every few seconds (it throws the ball too).
+Dodge the trash barges. <b>Matsuri Shrine</b> has <b>taiko drums</b> that launch you much higher if you hit them <b>on the beat</b>; the giant <b>torii beams</b> are grind rails,
+and the stone stairs have handrails. Mind the parade float.
 </div>`;
 
 function howTo(back: () => void) {
@@ -255,7 +284,7 @@ function startGame(mode: Mode) {
   hud.setHint(input.lastDevice === 'touch' ? '' : input.lastDevice === 'gamepad'
     ? 'X shoot · B pass · A jump · Y steal · RT boost · RB trick'
     : 'click to lock mouse · J shoot · K pass · SPACE jump · L steal · SHIFT boost · Q trick');
-  const tr = MATCH_TRACKS[trackIdx++ % MATCH_TRACKS.length];
+  const tr = MATCH_TRACKS.find((t) => t.id === arena.track) ?? MATCH_TRACKS[trackIdx++ % MATCH_TRACKS.length];
   music?.start(tr);
   hud.nowPlaying(tr.title, tr.artist);
   audio?.muffle(0);
@@ -336,7 +365,7 @@ function frame(now: number) {
     menuT += dt;
     arena.update(dt, menuT);
     const a = menuT * 0.07;
-    menuCam.position.set(Math.cos(a) * 34, 13 + Math.sin(menuT * 0.2) * 2, Math.sin(a) * 26);
+    menuCam.position.set(Math.cos(a) * arena.orbit.rx, arena.orbit.h + Math.sin(menuT * 0.2) * 2, Math.sin(a) * arena.orbit.rz);
     menuCam.lookAt(0, 2, 0);
     overlay.speed = 0;
     overlay.update(dt);
@@ -358,4 +387,4 @@ requestAnimationFrame(frame);
 void init();
 
 // debug handle for testing in the console
-(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock };
+(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena };
