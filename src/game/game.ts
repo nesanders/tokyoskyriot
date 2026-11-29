@@ -460,13 +460,18 @@ export class Game implements GameCtx {
       }
       if (s.isHuman) this.camera.shake(onBeat ? 0.2 : 0.12, 0.2);
     },
-    geyser: (s, at) => {
-      if (!s.launch(this, 15.5, 0)) return;
+    gust: (dir) => {
+      this.o.hud.call(dir.z > 0 ? 'WIND GUST ↓' : 'WIND GUST ↑');
+      this.o.audio?.fx('whoosh', 0.8, 0.5);
+    },
+    geyser: (s, at, g) => {
+      const wind = g?.look === 'wind';
+      if (!s.launch(this, g?.lift ?? 15.5, 0)) return;
       s.vel.x *= 0.6; s.vel.z *= 0.6;
-      s.addTrick(this, 'GEYSER', 120);
-      this.particles.burst(at, 30, [new THREE.Color(0x9ff4ff), new THREE.Color(0xffffff)], 7, 0.8, 9);
+      s.addTrick(this, wind ? 'UPDRAFT' : 'GEYSER', 120);
+      this.particles.burst(at, 30, wind ? [new THREE.Color(0xffffff), new THREE.Color(0xc8f0ff)] : [new THREE.Color(0x9ff4ff), new THREE.Color(0xffffff)], 7, 0.8, 9);
       this.o.audio?.fx('whoosh', 0.8, 0.7);
-      if (s.isHuman) { this.camera.shake(0.18, 0.25); this.o.hud.call('GEYSER!'); }
+      if (s.isHuman) { this.camera.shake(0.18, 0.25); this.o.hud.call(wind ? 'UPDRAFT!' : 'GEYSER!'); }
     },
     power: (s, type, at) => this.applyPower(s, type, at),
     tag: (spot, s) => this.onTag(spot, s),
@@ -634,8 +639,11 @@ export class Game implements GameCtx {
     for (const s of this.skaters) s.update(dt, this);
     this.collideSkaters();
     this.arena.inter.update(dt, this.time, this.skaters, this.hooks);
+    const wind = this.arena.inter.wind;
+    if (wind?.active && this.ball.free) { wind.force(tmp2); this.ball.vel.addScaledVector(tmp2, dt * 0.55); }
     for (const gy of this.arena.inter.geysers) {
       const b = this.ball;
+      if (gy.look === 'wind') continue;
       if (gy.active && b.free && Math.hypot(b.pos.x - gy.pos.x, b.pos.z - gy.pos.z) < gy.r && b.pos.y < 2.5 && b.vel.y < 6) b.vel.y = 13 + Math.random() * 3;
     }
     // team buffs: territory (3+ tags) and a catch-up boost for the trailing side

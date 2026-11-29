@@ -19,6 +19,24 @@ export const NIGHT: SkyTheme = {
   building: '#1a1f45', buildingAlt: '#11153a', fog: '#1a1c42', stars: 1, stripes: false, sunSize: 0.9985, windows: 1.6, clouds: 0.35,
 };
 
+export const TWILIGHT: SkyTheme = {
+  top: '#0a0a32', mid: '#4a2a96', horizon: '#ff6aa8', sun: '#fff0f6',
+  sunDir: new THREE.Vector3(-0.5, 0.35, -0.8).normalize(),
+  building: '#2a2470', buildingAlt: '#1c1856', fog: '#5a3a9a', stars: 0.7, stripes: false, sunSize: 0.9988, windows: 1.8, clouds: 0.5,
+};
+
+export const DAYSKY: SkyTheme = {
+  top: '#1f6aff', mid: '#6ac0ff', horizon: '#fff2d0', sun: '#fffbe8',
+  sunDir: new THREE.Vector3(0.4, 0.6, -0.7).normalize(),
+  building: '#7a8ac8', buildingAlt: '#5a6ab0', fog: '#bfe4ff', stars: 0, stripes: false, sunSize: 0.997, windows: 0.2, clouds: 1,
+};
+
+export const EVENING: SkyTheme = {
+  top: '#221a52', mid: '#c0507a', horizon: '#ffb46a', sun: '#ffe0a0',
+  sunDir: new THREE.Vector3(-0.75, 0.1, 0.65).normalize(),
+  building: '#4a3060', buildingAlt: '#38264e', fog: '#9a5a7a', stars: 0.25, stripes: false, sunSize: 0.996, windows: 1.3, clouds: 0.7,
+};
+
 export const DUSK: SkyTheme = {
   top: '#1a0838', mid: '#8a2266', horizon: '#ff7a33', sun: '#ffd27a',
   sunDir: new THREE.Vector3(0.62, 0.07, -0.78).normalize(),

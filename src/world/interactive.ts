@@ -15,7 +15,8 @@ const POWER_TYPES: PowerType[] = ['TURBO', 'MAGNET', 'FUNK', 'QUAKE'];
 export interface InteractHooks {
   boost(s: Skater, at: THREE.Vector3): void;
   launch(s: Skater, at: THREE.Vector3, pad?: LaunchPad): void;
-  geyser(s: Skater, at: THREE.Vector3): void;
+  geyser(s: Skater, at: THREE.Vector3, g?: Geyser): void;
+  gust?(dir: THREE.Vector3): void;
   power(s: Skater, type: PowerType, at: THREE.Vector3): void;
   tag(spot: TagSpot, s: Skater): void;
   droneHit(s: Skater, dir: THREE.Vector3): void;
@@ -190,7 +191,7 @@ export class TagSpot {
   }
 }
 
-export type MoverLook = 'drone' | 'barge' | 'float';
+export type MoverLook = 'drone' | 'barge' | 'float' | 'truck' | 'skiff';
 
 /** A moving hazard following a path (ping-pong or loop): drones, trash barges, parade floats. */
 export class Drone {
@@ -205,10 +206,12 @@ export class Drone {
   readonly hitR: number;
   readonly hitH: number;
   constructor(public path: THREE.Vector3[], public speed = 3.6, public loop = false, public look: MoverLook = 'drone') {
-    this.hitR = look === 'drone' ? 1.05 : look === 'barge' ? 1.5 : 1.7;
-    this.hitH = look === 'drone' ? 0.6 : 2.4;
+    this.hitR = look === 'drone' ? 1.05 : look === 'barge' ? 1.5 : look === 'truck' ? 2.4 : look === 'skiff' ? 1.6 : 1.7;
+    this.hitH = look === 'drone' ? 0.6 : look === 'skiff' ? 1.0 : look === 'truck' ? 3.2 : 2.4;
     if (look === 'drone') this.buildDrone();
     else if (look === 'barge') this.buildBarge();
+    else if (look === 'truck') this.buildTruck();
+    else if (look === 'skiff') this.buildSkiff();
     else this.buildFloat();
     this.pos.copy(path[0]);
   }
@@ -252,6 +255,52 @@ export class Drone {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.6, 5), toon(0x14082b));
     pole.position.set(1.4, 0.8, 0);
     this.mesh.add(pole, this.eye);
+  }
+  private buildTruck() {
+    // boxy delivery truck: cab + cargo box, headlights, roof beacon
+    const cab = inked(new THREE.BoxGeometry(2.3, 1.9, 1.9), toon(0xfffbe8, { bands: 3, rim: 0.4 }), 0.05);
+    cab.position.set(0, 1.35, 2.4);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(2.32, 0.7, 0.9), toon(0x1a2a4a));
+    win.position.set(0, 1.75, 2.9);
+    const box = inked(new THREE.BoxGeometry(2.4, 2.6, 4.2), toon(0x3a7ac0, { bands: 3 }), 0.05);
+    box.position.set(0, 1.75, -0.8);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.35, 4.22), toon(0xff6a00));
+    stripe.position.set(0, 1.4, -0.8);
+    this.mesh.add(cab, win, box, stripe);
+    for (const sx of [-1, 1]) {
+      for (const z of [2.3, -2.2]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.35, 12).rotateZ(Math.PI / 2), toon(0x14082b));
+        w.position.set(sx * 1.1, 0.45, z);
+        this.mesh.add(w);
+      }
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.25, 0.05), glow(0xfff2c0, 2.4));
+      hl.position.set(sx * 0.75, 0.85, 3.37);
+      this.mesh.add(hl);
+    }
+    this.eye = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.18, 0.3), glow(0xffb000, 2.2));
+    this.eye.position.set(0, 2.38, 2.4);
+    this.mesh.add(this.eye);
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(2.2, 9, 12, 1, true).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xfff2c0, transparent: true, opacity: 0.07, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    beam.position.set(0, 0.9, 7.8);
+    this.mesh.add(beam);
+  }
+  private buildSkiff() {
+    // little flying sky-skiff: wooden hull, sail, spinning propeller
+    const hull = inked(new THREE.CylinderGeometry(0.9, 0.35, 3.2, 8).rotateX(Math.PI / 2).scale(1, 0.55, 1), toon(0x8a5a32, { bands: 3 }), 0.04);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 2.6), toon(0xc98a4b));
+    deck.position.y = 0.25;
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6), toon(0x4a2a1a));
+    mast.position.y = 1.3;
+    const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.4), new THREE.MeshToonMaterial({ color: 0xfff6e0, side: THREE.DoubleSide, gradientMap: toon(0).gradientMap }));
+    sail.position.set(0, 1.5, -0.1);
+    sail.rotation.y = Math.PI / 2;
+    const prop = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.05), toon(0x2a1a10));
+    prop.position.set(0, 0, -1.7);
+    this.rotors.push(prop);
+    this.eye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), glow(0x5cff6a, 2));
+    this.eye.position.set(0, 0.3, 1.55);
+    this.mesh.add(hull, deck, mast, sail, prop, this.eye);
   }
   private buildFloat() {
     // festival mikoshi float: platform, carrying poles, little gilded shrine, bobbing tassels
@@ -310,6 +359,14 @@ export class Drone {
       this.pos.y = a.y + Math.sin(t * 1.7) * 0.05;
       this.mesh.rotation.z = Math.sin(t * 1.3) * 0.04;
       if (this.eye) (this.eye.material as THREE.MeshBasicMaterial).color.setRGB(2.2 * (Math.sin(t * 6) > 0 ? 1 : 0.2), 1.1 * (Math.sin(t * 6) > 0 ? 1 : 0.2), 0);
+    } else if (this.look === 'truck') {
+      this.pos.y = a.y;
+      this.mesh.rotation.z = Math.sin(t * 9) * 0.008;
+      if (this.eye) (this.eye.material as THREE.MeshBasicMaterial).color.setRGB(2.4 * (Math.sin(t * 12) > 0 ? 1 : 0.15), 1.2 * (Math.sin(t * 12) > 0 ? 1 : 0.15), 0);
+    } else if (this.look === 'skiff') {
+      this.pos.y = a.y + Math.sin(t * 1.6) * 0.25;
+      this.mesh.rotation.z = Math.sin(t * 1.1) * 0.12;
+      for (const r of this.rotors) r.rotation.z += dt * 30;
     } else {
       // carried float: bounces to the bearers' steps
       this.pos.y = a.y + Math.abs(Math.sin(t * 4)) * 0.18;
@@ -356,7 +413,7 @@ export class Geyser {
   private colTex: THREE.CanvasTexture;
   private ring: THREE.Mesh;
   t: number;
-  constructor(public pos: THREE.Vector3, public r = 1.6, public period = 11, public burst = 2.2) {
+  constructor(public pos: THREE.Vector3, public r = 1.6, public period = 11, public burst = 2.2, public look: 'water' | 'wind' = 'water', public lift = 15.5) {
     this.t = period * 0.5;
     const grate = inked(new THREE.CylinderGeometry(r + 0.3, r + 0.45, 0.14, 20), toon(0x3a4466, { bands: 3 }), 0.03);
     grate.position.y = 0.07;
@@ -371,9 +428,9 @@ export class Geyser {
     const [cc, cx] = canvas(64, 128);
     const g = cx.createLinearGradient(0, 0, 0, 128);
     g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.3, 'rgba(200,245,255,0.7)'); g.addColorStop(1, 'rgba(120,220,255,0.9)');
-    cx.fillStyle = g; cx.fillRect(0, 0, 64, 128);
+    cx.fillStyle = look === 'wind' ? 'rgba(0,0,0,0)' : g; cx.fillRect(0, 0, 64, 128);
     cx.fillStyle = 'rgba(255,255,255,0.8)';
-    for (let i = 0; i < 40; i++) cx.fillRect((i * 29) % 64, (i * 47) % 128, 2, 10);
+    for (let i = 0; i < 40; i++) cx.fillRect((i * 29) % 64, (i * 47) % 128, 2, look === 'wind' ? 22 : 10);
     this.colTex = toTexture(cc, { repeat: true });
     this.column = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.85, 1, 16, 1, true),
       new THREE.MeshBasicMaterial({ map: this.colTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
@@ -391,14 +448,59 @@ export class Geyser {
     this.column.visible = act;
     if (act) {
       const k = Math.min(1, (this.t - (this.period - this.burst)) * 4) * Math.min(1, (this.period - this.t) * 3);
-      const h = 9 * k;
+      const h = (this.look === 'wind' ? 6 : 9) * k;
       this.column.scale.set(1, Math.max(0.01, h), 1);
       this.column.position.y = h / 2;
-      this.colTex.offset.y -= dt * 3;
+      this.colTex.offset.y -= dt * (this.look === 'wind' ? 5 : 3);
+      if (this.look === 'wind') this.column.rotation.y += dt * 4;
     }
     const warn = this.warning;
     (this.ring.material as THREE.MeshBasicMaterial).color.setRGB(0.2 + warn * 2.2 * (Math.sin(t * 20) > 0 ? 1 : 0.3) + (act ? 2 : 0), 1.2 + (act ? 1 : 0), 1.8);
   }
+}
+
+/** Periodic wind gusts across the whole arena: push airborne skaters and the loose ball. */
+export class WindGust {
+  readonly dir = new THREE.Vector3(0, 0, 1);
+  t = 0;
+  active = false;
+  readonly streaks: THREE.LineSegments;
+  private sp: Float32Array;
+  constructor(public period = 14, public duration = 3.2, public strength = 7, private half = new THREE.Vector3(34, 10, 24)) {
+    const n = 260;
+    this.sp = new Float32Array(n * 6);
+    for (let i = 0; i < n; i++) this.seed(i);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.sp, 3));
+    this.streaks = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
+    this.streaks.frustumCulled = false;
+  }
+  private seed(i: number) {
+    const x = (Math.random() * 2 - 1) * this.half.x, y = 0.5 + Math.random() * this.half.y, z = (Math.random() * 2 - 1) * this.half.z;
+    this.sp.set([x, y, z, x, y, z - 1.6], i * 6);
+  }
+  /** newly-started gust this frame (for HUD calls) */
+  started = false;
+  update(dt: number) {
+    this.t += dt;
+    this.started = false;
+    const was = this.active;
+    const ph = this.t % this.period;
+    this.active = ph > this.period - this.duration;
+    if (this.active && !was) { this.dir.set(0, 0, Math.random() < 0.5 ? 1 : -1); this.started = true; }
+    const m = this.streaks.material as THREE.LineBasicMaterial;
+    m.opacity += ((this.active ? 0.55 : 0) - m.opacity) * Math.min(1, dt * 4);
+    if (m.opacity > 0.01) {
+      const d = this.dir.z * 26 * dt;
+      for (let i = 0; i < this.sp.length / 6; i++) {
+        const o = i * 6;
+        this.sp[o + 2] += d; this.sp[o + 5] = this.sp[o + 2] - this.dir.z * 1.6;
+        if (Math.abs(this.sp[o + 2]) > this.half.z) { this.seed(i); this.sp[o + 2] = -this.dir.z * this.half.z; this.sp[o + 5] = this.sp[o + 2] - this.dir.z * 1.6; }
+      }
+      (this.streaks.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    }
+  }
+  force(out: THREE.Vector3) { return out.copy(this.dir).multiplyScalar(this.active ? this.strength : 0); }
 }
 
 // ---------------------------------------------------------------------------
@@ -412,6 +514,7 @@ export class Interactives {
   drones: Drone[] = [];
   currents: Current[] = [];
   geysers: Geyser[] = [];
+  wind: WindGust | null = null;
   private cds = new Map<object, Map<Skater, number>>();
 
   add<T extends { mesh: THREE.Object3D }>(list: T[], o: T) { list.push(o); this.group.add(o.mesh); return o; }
@@ -447,7 +550,9 @@ export class Interactives {
     for (const d of this.drones) d.update(dt, t);
     for (const c of this.currents) c.update(dt);
     for (const g of this.geysers) g.update(dt, t);
+    this.wind?.update(dt);
     if (!hooks || !hooks.canAct()) return;
+    if (this.wind?.started) hooks.gust?.(this.wind.dir);
     const v = new THREE.Vector3();
     for (const s of skaters) {
       const p = s.pos;
@@ -467,11 +572,14 @@ export class Interactives {
         v.set(p.x, p.y + 0.9, p.z);
         if (v.distanceTo(g.pos) < 1.6 && this.ready(g, s, 0.5, t)) { g.setOwner(s.team); hooks.tag(g, s); }
       }
+      if (this.wind?.active && !s.grounded && s.state !== 'grind' && s.state !== 'dunk' && s.state !== 'hang') {
+        s.vel.x += this.wind.dir.x * this.wind.strength * dt; s.vel.z += this.wind.dir.z * this.wind.strength * dt;
+      }
       if (s.grounded) for (const c of this.currents) {
         if (c.contains(p)) { s.vel.x += c.flow.x * dt; s.vel.z += c.flow.y * dt; }
       }
       for (const gy of this.geysers) {
-        if (gy.active && Math.hypot(p.x - gy.pos.x, p.z - gy.pos.z) < gy.r && p.y < gy.pos.y + 1.5 && this.ready(gy, s, 1.0, t)) hooks.geyser(s, gy.pos);
+        if (gy.active && Math.hypot(p.x - gy.pos.x, p.z - gy.pos.z) < gy.r && p.y < gy.pos.y + 1.5 && this.ready(gy, s, gy.look === 'wind' ? 1.4 : 1.0, t)) hooks.geyser(s, gy.pos, gy);
       }
       for (const d of this.drones) {
         if (s.state === 'dunk' || s.state === 'hang') continue;
