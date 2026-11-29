@@ -7,6 +7,7 @@ import { toon, inked } from '../render/toon';
 import { courtTexture, toTexture, canvas, FONT_JP } from '../render/textures';
 import { makeSky, DAYSKY } from '../render/sky';
 import { mulberry32 } from '../core/math';
+import { makePagoda, addSakura, Waterfall, Petals, addHouse } from './props';
 import { COLORS, HOOP } from '../config';
 
 // ---------------------------------------------------------------------------
@@ -20,8 +21,8 @@ function grassTexture(seed: number): THREE.CanvasTexture {
   const [c, x] = canvas(1024, 256);
   x.fillStyle = '#6ab84a'; x.fillRect(0, 0, 1024, 256);
   for (let i = 0; i < 18; i++) { x.fillStyle = i % 2 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)'; x.fillRect(i * 57, 0, 30, 256); }
-  for (let i = 0; i < 160; i++) {
-    x.fillStyle = ['#fff6e0', '#ff9de0', '#ffd400', '#ffffff'][i % 4];
+  for (let i = 0; i < 420; i++) {
+    x.fillStyle = ['#fff6e0', '#ff9de0', '#ffb8dc', '#ffffff', '#ffc6e2'][i % 5];
     const fx = rnd() * 1024, fy = 20 + rnd() * 236;
     x.beginPath(); x.arc(fx, fy, 2 + rnd() * 3, 0, Math.PI * 2); x.fill();
   }
@@ -112,13 +113,28 @@ export function buildIsleArena(): Arena {
   const ropes: RailDef[] = [
     [new THREE.Vector3(-12, MESA_H + 0.6, 8), new THREE.Vector3(-18.4, 0.95, 3.6), 'ropeW'],
     [new THREE.Vector3(12, MESA_H + 0.6, -8), new THREE.Vector3(18.4, 0.95, -3.6), 'ropeE'],
-    // high rope bridge between the hill tops across the court
-    [new THREE.Vector3(0, H + 0.4, -QZ - dmax + 0.3), new THREE.Vector3(0, H + 0.4, QZ + dmax - 0.3), 'bridge'],
   ];
   addRails(k, ropes, rope, null, 0.07);
-  // bridge planks hanging under the high rope (decor)
-  for (let z = -QZ - dmax + 1; z < QZ + dmax - 1; z += 0.9) B.box(1.3, 0.08, 0.35, 0, H + 0.1, z, woodDark);
-
+  // vermilion bridge between the hill tops across the court: the lacquered handrail is the grind line
+  const vermilion = toon('#d8322a', { bands: 3, rim: 0.35 });
+  const gold = toon('#ffc94a', { rim: 0.6, bands: 2 });
+  const bz0 = -QZ - dmax + 0.3, bz1 = QZ + dmax - 0.3;
+  addRails(k, [[new THREE.Vector3(0, H + 0.4, bz0), new THREE.Vector3(0, H + 0.4, bz1), 'bridge']], vermilion, null, 0.09);
+  for (let z = bz0 + 0.6; z < bz1 - 0.4; z += 0.9) B.box(1.5, 0.1, 0.4, 0, H + 0.05, z, woodDark);
+  for (let z = bz0 + 1; z < bz1; z += 3.2) {
+    for (const x of [-0.75]) {
+      B.box(0.14, 0.9, 0.14, x, H + 0.45, z, vermilion, 0.02);
+      B.add(new THREE.SphereGeometry(0.12, 6, 5), gold, new THREE.Matrix4().setPosition(x, H + 0.95, z));
+    }
+  }
+  B.box(0.08, 0.08, bz1 - bz0, -0.75, H + 0.85, 0, vermilion);
+  // torii gates framing each end of the bridge
+  for (const zz of [bz0 - 1.8, bz1 + 1.8]) {
+    for (const x of [-2.4, 2.4]) B.add(new THREE.CylinderGeometry(0.22, 0.26, 5.2, 8), vermilion, new THREE.Matrix4().setPosition(x, H + 2.6, zz), 0.03);
+    B.box(6.6, 0.4, 0.5, 0, H + 5.3, zz, toon('#1a1a22'), 0.03);
+    B.box(5.8, 0.3, 0.35, 0, H + 4.5, zz, vermilion, 0.02);
+    B.box(0.3, 0.8, 0.3, 0, H + 4.9, zz, vermilion);
+  }
   // ---- wind-chime banners to wall ride
   const [bc, bx] = canvas(512, 256);
   bx.fillStyle = '#3a6ac0'; bx.fillRect(0, 0, 512, 256);
@@ -150,7 +166,7 @@ export function buildIsleArena(): Arena {
 
   const hoops = addHoops(k, rimX, COLORS.teamA.main, COLORS.teamB.main);
 
-  // ---- island: rocky underside, waterfalls off the edges, pavilions, trees
+  // ---- island: rocky underside with a ring of waterfalls pouring off into the clouds
   const under = new THREE.Mesh(new THREE.CylinderGeometry(52, 6, 46, 10, 3), rockDark);
   under.position.y = -23.2;
   under.scale.set(1, 1, 0.75);
@@ -159,34 +175,72 @@ export function buildIsleArena(): Arena {
   rim.position.y = -0.62;
   rim.scale.set(1, 1, 0.75);
   group.add(rim);
-  const [wc, wx] = canvas(64, 256);
-  wx.fillStyle = 'rgba(200,240,255,0.85)'; wx.fillRect(0, 0, 64, 256);
-  wx.fillStyle = 'rgba(255,255,255,0.95)';
-  for (let i = 0; i < 50; i++) wx.fillRect((i * 23) % 64, (i * 41) % 256, 3, 24);
-  const fallTex = toTexture(wc, { repeat: true });
-  fallTex.repeat.set(2, 3);
-  const fallMat = new THREE.MeshBasicMaterial({ map: fallTex, transparent: true, opacity: 0.9, side: THREE.DoubleSide, toneMapped: false, depthWrite: false });
-  for (const [fx, fz, ry] of [[-14, 39, 0], [16, -39, 0], [44, 10, Math.PI / 2], [-44, -12, Math.PI / 2]]) {
-    const f = new THREE.Mesh(new THREE.PlaneGeometry(7, 60), fallMat);
-    f.position.set(fx, -30, fz);
-    f.rotation.y = ry;
-    group.add(f);
+  const falls: Waterfall[] = [];
+  const water = new THREE.MeshBasicMaterial({ color: 0x5ab8f0, toneMapped: false });
+  const addFall = (parent: THREE.Object3D, x: number, y: number, z: number, ry: number, w: number, h: number, speed = 1.6) => {
+    const f = new Waterfall(w, h, speed);
+    f.group.position.set(x, y, z);
+    f.group.rotation.y = ry;
+    parent.add(f.group);
+    falls.push(f);
+    return f;
+  };
+  // streams cross the back lawns and spill off the island edge
+  for (const [sx, sz, ry] of [[-16, 1, 0], [16, -1, Math.PI]] as const) {
+    const z0 = sz * 25, z1 = sz * 38.6;
+    const ch = new THREE.Mesh(new THREE.PlaneGeometry(6, Math.abs(z1 - z0)).rotateX(-Math.PI / 2), water);
+    ch.position.set(sx, H + 0.06, (z0 + z1) / 2);
+    group.add(ch);
+    addFall(group, sx, H + 0.05, z1, ry, 6.5, 70, 2.0);
   }
-  // pavilions behind the hoops on the docks
+  addFall(group, 51, 0.2, 9, Math.PI / 2, 8, 70, 1.8);
+  addFall(group, -51, 0.2, -9, -Math.PI / 2, 8, 70, 1.8);
+
+  // back lawns behind the hills: raised terraces with sakura groves and little houses
+  const lawn = toon('#7ac05a', { bands: 3 });
+  const plaster = toon('#f6efe2', { bands: 3 });
+  const blueRoof = toon('#2a4aa8', { bands: 3, rim: 0.3 });
+  for (const sz of [-1, 1]) {
+    B.box(70, H, 13, 0, H / 2, sz * 31.5, rock, 0.04);
+    B.box(70, 0.2, 13, 0, H + 0.1, sz * 31.5, lawn);
+  }
+  for (const [hx, hz, rot] of [[-27, 30, 0.2], [-5, 33, -0.1], [27, -30, 0.2], [5, -33, -0.1], [30, 33, 0.4], [-30, -33, 0.4]] as const)
+    addHouse(B, hx, H, hz, 5, 4, 3, plaster, blueRoof, rot);
+
+  // pagodas: one towering behind each hoop, smaller ones on the lawns
+  const ISLE_PAGODA = { wall: '#f6efe2', pillar: '#c42a24', roof: '#24408e', trim: '#ffc94a' };
   for (const sx of [-1, 1]) {
-    const px = sx * (HX - 2.3);
-    for (const z of [-5, 5]) B.box(0.4, 4.6, 0.4, px, H2 + 2.3, z, woodDark, 0.03);
-    B.add(new THREE.ConeGeometry(8, 2.6, 4).rotateY(Math.PI / 4), roofMat, new THREE.Matrix4().makeScale(0.55, 1, 1).setPosition(px, H2 + 5.6, 0), 0.05);
-    const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 0.8, 10), toon('#ffc94a', { rim: 0.6 }));
-    bell.position.set(px, H2 + 3.8, 0);
-    group.add(bell);
+    const pg = makePagoda(5, 8, ISLE_PAGODA);
+    pg.position.set(sx * 45, 0, 0);
+    group.add(pg);
+    // stone lanterns flanking it
+    for (const z of [-7, 7]) {
+      B.box(1, 0.4, 1, sx * 38, 0.2, z, rock, 0.03);
+      B.box(0.4, 1.8, 0.4, sx * 38, 1.3, z, rock, 0.02);
+      B.box(1.1, 0.8, 1.1, sx * 38, 2.6, z, toon('#ffe9b0', { rim: 0.6 }), 0.03);
+      B.add(new THREE.ConeGeometry(1.0, 0.7, 4).rotateY(Math.PI / 4), rockDark, new THREE.Matrix4().setPosition(sx * 38, 3.35, z), 0.03);
+    }
   }
-  // round trees on the corners and hill decks
-  for (const [tx, tz, ty] of [[-30, 20, H], [30, -20, H], [-30, -20, H], [30, 20, H], [-18, 23.5, H], [18, -23.5, H], [6, 23.5, H], [-6, -23.5, H]]) {
-    B.box(0.5, 2.6, 0.5, tx, ty + 1.3, tz, woodDark, 0.02);
-    for (let i = 0; i < 3; i++) B.add(new THREE.IcosahedronGeometry(1.4 + rnd() * 0.5, 0), leaf, new THREE.Matrix4().setPosition(tx + (rnd() - 0.5) * 1.6, ty + 3 + rnd() * 1.2, tz + (rnd() - 0.5) * 1.6), 0.04);
+  for (const [px, pz, t, b] of [[-8, 31, 3, 4.2], [8, -31, 3, 4.2]] as const) {
+    const pg = makePagoda(t, b, ISLE_PAGODA);
+    pg.position.set(px, H, pz);
+    group.add(pg);
   }
-  // prayer-flag lines between the pavilions over the court
+
+  // cherry trees everywhere
+  let seed = 500;
+  for (const [tx, tz, ty, sc] of [[-30, 20, H, 1.1], [30, -20, H, 1.1], [-30, -20, H, 1.1], [30, 20, H, 1.1], [-18, 23.5, H, 0.9], [18, -23.5, H, 0.9], [6, 23.5, H, 0.9], [-6, -23.5, H, 0.9]] as const) addSakura(B, tx, ty, tz, sc, seed++);
+  for (let i = 0; i < 26; i++) {
+    const sz = i % 2 ? 1 : -1;
+    const tx = -32 + rnd() * 64, tz = sz * (27 + rnd() * 10);
+    if (Math.abs(Math.abs(tx) - 16) < 4.5) continue; // keep the streams clear
+    addSakura(B, tx, H, tz, 1 + rnd() * 0.5, seed++);
+  }
+  for (const sx of [-1, 1]) for (const z of [-14, -10, 10, 14]) addSakura(B, sx * (41 + rnd() * 6), 0, z + rnd() * 2, 1.2 + rnd() * 0.4, seed++);
+  const petals = new Petals(420, new THREE.Vector3(36, 14, 26), 0xffb8dc);
+  group.add(petals.points);
+
+  // prayer-flag lines between the pagodas over the court
   {
     const pts: number[] = [];
     const flags = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.5, 0.6), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }), 220);
@@ -196,10 +250,10 @@ export function buildIsleArena(): Arena {
       let prev: THREE.Vector3 | null = null;
       for (let i = 0; i <= 60; i++) {
         const t = i / 60;
-        const p = new THREE.Vector3(-HX + 2.3 + t * (HX * 2 - 4.6), 9 - Math.sin(t * Math.PI) * 2.2, z);
+        const p = new THREE.Vector3(-HX + 2.3 + t * (HX * 2 - 4.6), 10 - Math.sin(t * Math.PI) * 2.2, z);
         if (prev) pts.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
         prev = p;
-        if (i % 2 === 0 && fi < 220) { m4.makeTranslation(p.x, p.y - 0.35, p.z); flags.setMatrixAt(fi, m4); flags.setColorAt(fi, fc.set([0x3a7ac0, 0xfffbe8, 0xd9262b, 0x5ac04a, 0xffd400][fi % 5])); fi++; }
+        if (i % 2 === 0 && fi < 220) { m4.makeTranslation(p.x, p.y - 0.35, p.z); flags.setMatrixAt(fi, m4); flags.setColorAt(fi, fc.set([0x3a7ac0, 0xfffbe8, 0xd9262b, 0xff9fcd, 0xffd400][fi % 5])); fi++; }
       }
     }
     flags.count = fi;
@@ -210,7 +264,7 @@ export function buildIsleArena(): Arena {
 
   B.build(group);
 
-  // ---- sky world: cloud sea, puffs, floating islets, airships, sun
+  // ---- sky world: cloud sea, puffs, floating rocks with waterfalls and shrines, airships, sun
   group.add(makeSky(theme));
   const ctex = cloudTexture();
   ctex.repeat.set(10, 10);
@@ -221,26 +275,54 @@ export function buildIsleArena(): Arena {
   const puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), puffMat, 140);
   const m4 = new THREE.Matrix4();
   for (let i = 0; i < 140; i++) {
-    const a = rnd() * Math.PI * 2, r = 70 + rnd() * 260, s = 8 + rnd() * 22;
+    const a = rnd() * Math.PI * 2, r = 80 + rnd() * 260, s = 8 + rnd() * 22;
     m4.compose(new THREE.Vector3(Math.cos(a) * r, -40 + rnd() * 12 + (i < 30 ? 50 + rnd() * 60 : 0), Math.sin(a) * r), new THREE.Quaternion(), new THREE.Vector3(s * 1.6, s * 0.7, s));
     puffs.setMatrixAt(i, m4);
   }
   group.add(puffs);
-  // floating islets with trees
+  // floating rocks: each a grassy cap on an inverted crag; the big ones carry a pagoda,
+  // sakura and a waterfall pouring off the lip into the void
   const islets = new THREE.Group();
-  for (let i = 0; i < 7; i++) {
+  const isletDefs: { x: number; y: number; z: number; s: number; pagoda: number; fall: boolean }[] = [
+    { x: -40, y: 34, z: 78, s: 13, pagoda: 5, fall: true },
+    { x: 70, y: 22, z: -62, s: 11, pagoda: 3, fall: true },
+    { x: 95, y: 40, z: 40, s: 8, pagoda: 0, fall: true },
+    { x: -95, y: 18, z: -45, s: 9, pagoda: 3, fall: true },
+    { x: 20, y: 52, z: -110, s: 7, pagoda: 0, fall: true },
+    { x: -130, y: 30, z: 60, s: 6, pagoda: 0, fall: false },
+    { x: 140, y: 10, z: -10, s: 10, pagoda: 0, fall: true },
+    { x: -20, y: 8, z: -130, s: 9, pagoda: 3, fall: false },
+  ];
+  isletDefs.forEach((d, i) => {
     const g = new THREE.Group();
-    const s = 4 + rnd() * 8;
-    const base = new THREE.Mesh(new THREE.ConeGeometry(s, s * 1.6, 7).rotateX(Math.PI), rockDark);
-    base.position.y = -s * 0.8;
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(s, s, 0.6, 7), leaf);
-    g.add(base, top);
-    for (let t = 0; t < 2; t++) { const tr = new THREE.Mesh(new THREE.IcosahedronGeometry(s * 0.35, 0), leaf); tr.position.set((rnd() - 0.5) * s, s * 0.4, (rnd() - 0.5) * s); g.add(tr); }
-    const a = (i / 7) * Math.PI * 2 + rnd(), r = 90 + rnd() * 90;
-    g.position.set(Math.cos(a) * r, -10 + rnd() * 40, Math.sin(a) * r);
-    g.userData.bob = rnd() * 6;
+    const IB = new Batcher();
+    const s = d.s;
+    IB.add(new THREE.ConeGeometry(s, s * 2.2, 8).rotateX(Math.PI), rockDark, new THREE.Matrix4().setPosition(0, -s * 1.1, 0), 0.06);
+    for (let r = 0; r < 4; r++) IB.add(new THREE.IcosahedronGeometry(s * (0.3 + rnd() * 0.2), 0), rock, new THREE.Matrix4().setPosition((rnd() - 0.5) * s, -s * (0.3 + rnd() * 0.6), (rnd() - 0.5) * s), 0.05);
+    IB.add(new THREE.CylinderGeometry(s, s * 0.96, 0.8, 8), leaf, new THREE.Matrix4().setPosition(0, 0, 0), 0.05);
+    const nTrees = Math.round(s / 3);
+    for (let t = 0; t < nTrees; t++) {
+      const a = rnd() * Math.PI * 2, rr = s * (0.45 + rnd() * 0.35);
+      addSakura(IB, Math.cos(a) * rr, 0.4, Math.sin(a) * rr, s / 10, seed++, 0);
+    }
+    IB.build(g);
+    if (d.pagoda) {
+      const pg = makePagoda(d.pagoda, s * 0.45, ISLE_PAGODA);
+      pg.position.set(-s * 0.1, 0.4, -s * 0.15);
+      g.add(pg);
+    }
+    if (d.fall) {
+      // pond on the cap feeding the fall; face the court so it reads from the arena
+      const toCourt = Math.atan2(-d.x, -d.z);
+      const pond = new THREE.Mesh(new THREE.CircleGeometry(s * 0.3, 14).rotateX(-Math.PI / 2), water);
+      pond.position.set(Math.sin(toCourt) * s * 0.5, 0.45, Math.cos(toCourt) * s * 0.5);
+      g.add(pond);
+      addFall(g, Math.sin(toCourt) * (s * 0.98), 0.45, Math.cos(toCourt) * (s * 0.98), toCourt, s * 0.4, 80, 1.5);
+    }
+    g.position.set(d.x, d.y, d.z);
+    g.userData.bob = i * 1.7;
     islets.add(g);
-  }
+  });
   group.add(islets);
   // airships
   const ships = new THREE.Group();
@@ -276,12 +358,13 @@ export function buildIsleArena(): Arena {
     fog: { color: theme.fog, near: 90, far: 520 },
     world, group, hoops, theme, courtHalfLen, courtHalfWid, spawns, inter,
     ambientInteractives: true,
-    setDetail: (high) => { puffs.visible = high; wind.streaks.visible = high; },
+    setDetail: (high) => { puffs.visible = high; wind.streaks.visible = high; petals.points.visible = high; },
     update(dt, t) {
       if (this.ambientInteractives) inter.update(dt, t, [], null);
       hoops[0].update(dt); hoops[1].update(dt);
       (sky.material as THREE.ShaderMaterial).uniforms.uTime.value = t;
-      fallTex.offset.y += dt * 1.8;
+      for (const f of falls) f.update(dt, t);
+      petals.update(dt, t, wind.active ? 3 : 1);
       ctex.offset.x += dt * 0.004;
       islets.children.forEach((g) => { g.position.y += Math.sin(t * 0.4 + g.userData.bob) * dt * 0.3; });
       ships.children.forEach((sh) => {

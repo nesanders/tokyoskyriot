@@ -4,7 +4,7 @@ import { buildCanalArena } from './canal';
 import { buildShrineArena } from './shrine';
 import { buildStreetArena } from './street';
 import { buildIsleArena } from './isle';
-import { buildTwilightArena } from './twilight';
+import { buildDaybreakArena } from './daybreak';
 
 export interface ArenaInfo { id: string; name: string; blurb: string; build: () => Arena; }
 
@@ -14,12 +14,12 @@ export const ARENAS: ArenaInfo[] = [
   { id: 'shrine', name: 'MATSURI SHRINE', blurb: 'Festival night • torii beam rails • stair rails • taiko drums (hit them on the beat) • parade float', build: buildShrineArena },
   { id: 'street', name: 'HARBOR SHOTENGAI', blurb: 'Evening shopping street • wall-ride the shopfronts • awning rails • seawall bowls • delivery truck on the cross street', build: buildStreetArena },
   { id: 'isle', name: 'CLOUDREACH ISLE', blurb: 'Floating island above the clouds • grassy banks • updrafts onto rock mesas • rope rails • wind gusts • sky-skiff', build: buildIsleArena },
-  { id: 'twilight', name: 'TWILIGHT HEIGHTS', blurb: 'Blue-hour rooftops • ramps to the upper roof • billboard scaffold rails • high cables • helipad • fan updrafts', build: buildTwilightArena },
+  { id: 'daybreak', name: 'DAYBREAK HEIGHTS', blurb: 'Hillside town at sunrise • grassy bank and stair handrails • rideable retaining wall • sloping streets up to the terrace guardrail • delivery van', build: buildDaybreakArena },
 ];
 
 const cache = new Map<string, Arena>();
 export function getArena(id: string): Arena {
   let a = cache.get(id);
-  if (!a) { a = ARENAS.find((x) => x.id === id)!.build(); cache.set(id, a); }
+  if (!a) { a = (ARENAS.find((x) => x.id === id) ?? ARENAS[0]).build(); cache.set(id, a); }
   return a;
 }

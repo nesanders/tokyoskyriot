@@ -25,6 +25,12 @@ export const TWILIGHT: SkyTheme = {
   building: '#2a2470', buildingAlt: '#1c1856', fog: '#5a3a9a', stars: 0.7, stripes: false, sunSize: 0.9988, windows: 1.8, clouds: 0.5,
 };
 
+export const DAWN: SkyTheme = {
+  top: '#3a5aa8', mid: '#e898b8', horizon: '#ffd49a', sun: '#fff2c8',
+  sunDir: new THREE.Vector3(0.38, 0.09, -0.92).normalize(),
+  building: '#8a7aa8', buildingAlt: '#6a5a90', fog: '#f0b8b8', stars: 0.12, stripes: false, sunSize: 0.9965, windows: 0.5, clouds: 0.9,
+};
+
 export const DAYSKY: SkyTheme = {
   top: '#1f6aff', mid: '#6ac0ff', horizon: '#fff2d0', sun: '#fffbe8',
   sunDir: new THREE.Vector3(0.4, 0.6, -0.7).normalize(),

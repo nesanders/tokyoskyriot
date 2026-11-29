@@ -81,7 +81,7 @@ async function init() {
   ]).catch(() => undefined);
   progress(0.15, 'spraying the walls…');
   await new Promise((r) => setTimeout(r, 30));
-  setArena(settings.arena ?? 'skydeck');
+  setArena(ARENAS.some((a) => a.id === settings.arena) ? settings.arena! : 'skydeck');
   applyQuality();
   progress(0.35, 'sampling the breaks…');
   try {
@@ -192,7 +192,7 @@ Watch out for the patrol <b>drones</b> behind the baselines. The trailing team r
 Dodge the trash barges. <b>Matsuri Shrine</b> has <b>taiko drums</b> that launch you much higher if you hit them <b>on the beat</b>; the giant <b>torii beams</b> are grind rails,
 and the stone stairs have handrails. Mind the parade float. <b>Harbor Shotengai</b>: every shopfront is wall-rideable and the awnings are rails, but get off the
 cross street when the crossing lights flash. <b>Cloudreach Isle</b>: ride the updrafts onto the mesas and watch for <b>wind gusts</b> bending your shots.
-<b>Twilight Heights</b>: ramp up to the high roof, ride its wall, and grind the billboard scaffolds above the bowl.
+<b>Daybreak Heights</b>: grind the stair handrails down the hill, ride the retaining wall, and climb the sloping streets to the terrace guardrail. Mind the delivery van up there.
 </div>`;
 
 function howTo(back: () => void) {
