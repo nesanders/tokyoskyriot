@@ -190,7 +190,9 @@ FUNK (instant Funk), QUAKE (knocks back nearby rivals). Skate through the four <
 Watch out for the patrol <b>drones</b> behind the baselines. The trailing team recharges faster.<br/><br/>
 <b>Courts:</b> <b>Canal Underpass</b> has water <b>currents</b> that sweep you along the banks, high <b>pipe rails</b> across the court, and a centre <b>geyser</b> that erupts every few seconds (it throws the ball too).
 Dodge the trash barges. <b>Matsuri Shrine</b> has <b>taiko drums</b> that launch you much higher if you hit them <b>on the beat</b>; the giant <b>torii beams</b> are grind rails,
-and the stone stairs have handrails. Mind the parade float.
+and the stone stairs have handrails. Mind the parade float. <b>Harbor Shotengai</b>: every shopfront is wall-rideable and the awnings are rails, but get off the
+cross street when the crossing lights flash. <b>Cloudreach Isle</b>: ride the updrafts onto the mesas and watch for <b>wind gusts</b> bending your shots.
+<b>Twilight Heights</b>: ramp up to the high roof, ride its wall, and grind the billboard scaffolds above the bowl.
 </div>`;
 
 function howTo(back: () => void) {

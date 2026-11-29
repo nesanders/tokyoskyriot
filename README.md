@@ -42,9 +42,12 @@ because bailing drops the ball. Rails and kickers feed straight into air dunks.
 | **Shibuya Skydeck** | Golden-hour rooftop | Quarter-pipe bowl, rail ring, funboxes, wall boards, launch pads, patrol drones | Skydeck Bounce |
 | **Canal Underpass** | Rainy night storm drain under a highway | Huge carving banks, high pipe gap rails, current lanes that sweep you along, timed centre geyser, overpass pillars, trash barges | Neon Express |
 | **Matsuri Shrine** | Festival night with lanterns and fireworks | Stone stair terraces with stair rails, giant torii whose beams are rails, taiko drums (bigger launch **on the beat**), kagura stages, parade float | Matsuri Breaks |
+| **Harbor Shotengai** | Old harbor-town shopping street at golden evening | Wall-ride every shopfront, grind the shop awnings and curb rails, seawall bowls, planters and plank ramps, delivery truck barrelling down the cross street (watch the crossing lights) | Radio 88.8 |
+| **Cloudreach Isle** | Floating island above a sea of clouds, waterfalls, airships | Grassy banks, updraft vents onto rock mesas, rope rails down to the hoops, rope bridge across the court, **wind gusts** that push fliers and the ball, sky-skiff | Matsuri Breaks |
+| **Twilight Heights** | City rooftops at blue hour | Ramps to a taller roof whose wall you can ride, bowl topped with neon billboard scaffold rails, high cables across the court, helipad, AC-fan updrafts, patrol drones | Skydeck Bounce |
 
 Pick a court from Quick Match or Free Skate. Shared builders live in `src/world/kit.ts`; each court has its own file
-(`arena.ts`, `canal.ts`, `shrine.ts`) and is registered in `src/world/arenas.ts`.
+(`arena.ts`, `canal.ts`, `shrine.ts`, `street.ts`, `isle.ts`, `twilight.ts`) and is registered in `src/world/arenas.ts`.
 
 ## The deck (arena interaction)
 
