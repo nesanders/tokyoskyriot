@@ -353,7 +353,7 @@ export function buildIsleArena(): Arena {
   ];
   const sky = group.getObjectByName('sky') as THREE.Mesh;
   return {
-    id: 'isle', name: 'CLOUDREACH ISLE', track: 'matsuri',
+    id: 'isle', name: 'CLOUDREACH ISLE', track: 'skyward',
     orbit: { rx: 46, rz: 36, h: 16 },
     fog: { color: theme.fog, near: 90, far: 520 },
     world, group, hoops, theme, courtHalfLen, courtHalfWid, spawns, inter,

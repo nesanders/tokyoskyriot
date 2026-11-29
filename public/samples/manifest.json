@@ -176,5 +176,139 @@
  "snareReal": {
   "file": "snareReal.wav",
   "dur": 0.349
+ },
+ "oohAha": {
+  "file": "oohAha.wav",
+  "dur": 2.86
+ },
+ "ahEllen": {
+  "file": "ahEllen.wav",
+  "dur": 1.56
+ },
+ "yo": {
+  "file": "yo.wav",
+  "dur": 0.661
+ },
+ "aOneATwo": {
+  "file": "aOneATwo.wav",
+  "dur": 1.25
+ },
+ "count1234": {
+  "file": "count1234.wav",
+  "dur": 1.44
+ },
+ "heyYo": {
+  "file": "heyYo.wav",
+  "dur": 0.874
+ },
+ "thinkReady": {
+  "file": "thinkReady.wav",
+  "dur": 1.172
+ },
+ "kabukiYo": {
+  "file": "kabukiYo.wav",
+  "dur": 1.295,
+  "root": 71
+ },
+ "yatta": {
+  "file": "yatta.wav",
+  "dur": 1.49
+ },
+ "hai": {
+  "file": "hai.wav",
+  "dur": 0.531
+ },
+ "ichiNiSan": {
+  "file": "ichiNiSan.wav",
+  "dur": 1.462
+ },
+ "sugoi": {
+  "file": "sugoi.wav",
+  "dur": 0.669
+ },
+ "heyJ": {
+  "file": "heyJ.wav",
+  "dur": 0.404
+ },
+ "heyJ2": {
+  "file": "heyJ2.wav",
+  "dur": 0.356
+ },
+ "angelOoh": {
+  "file": "angelOoh.wav",
+  "dur": 2.893,
+  "root": 66
+ },
+ "choirOh": {
+  "file": "choirOh.wav",
+  "dur": 7.987,
+  "root": 48
+ },
+ "fNote": {
+  "file": "fNote.wav",
+  "dur": 1.05,
+  "root": 60
+ },
+ "fPhrase": {
+  "file": "fPhrase.wav",
+  "dur": 2.5
+ },
+ "yellOh": {
+  "file": "yellOh.wav",
+  "dur": 1.218,
+  "root": 82
+ },
+ "hop": {
+  "file": "hop.wav",
+  "dur": 0.537
+ },
+ "skyYeah": {
+  "file": "skyYeah.wav",
+  "dur": 2.219
+ },
+ "goodMorning": {
+  "file": "goodMorning.wav",
+  "dur": 0.748
+ },
+ "wakey": {
+  "file": "wakey.wav",
+  "dur": 1.114
+ },
+ "count4F": {
+  "file": "count4F.wav",
+  "dur": 2.239
+ },
+ "heyHey": {
+  "file": "heyHey.wav",
+  "dur": 0.493
+ },
+ "heyYou": {
+  "file": "heyYou.wav",
+  "dur": 0.629
+ },
+ "comeOn": {
+  "file": "comeOn.wav",
+  "dur": 0.564
+ },
+ "yeahLeg": {
+  "file": "yeahLeg.wav",
+  "dur": 0.411
+ },
+ "letsDoThis": {
+  "file": "letsDoThis.wav",
+  "dur": 0.818
+ },
+ "oohBaby": {
+  "file": "oohBaby.wav",
+  "dur": 1.539
+ },
+ "soulRise": {
+  "file": "soulRise.wav",
+  "dur": 2.97,
+  "root": 66
+ },
+ "chant": {
+  "file": "chant.wav",
+  "dur": 0.8
  }
 }

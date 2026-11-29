@@ -16,7 +16,7 @@ import { Post } from './render/post';
 import { beatClock } from './game/anim';
 import { AudioEngine } from './audio/engine';
 import { Sequencer } from './audio/sequencer';
-import { MATCH_TRACKS, RADIO_888 } from './audio/tracks';
+import { ALL_TRACKS, MATCH_TRACKS, RADIO_888 } from './audio/tracks';
 import { GAME_TITLE, GAME_SUBTITLE, MATCH } from './config';
 
 // ---------------------------------------------------------------------------
@@ -286,7 +286,7 @@ function startGame(mode: Mode) {
   hud.setHint(input.lastDevice === 'touch' ? '' : input.lastDevice === 'gamepad'
     ? 'X shoot · B pass · A jump · Y steal · RT boost · RB trick'
     : 'click to lock mouse · J shoot · K pass · SPACE jump · L steal · SHIFT boost · Q trick');
-  const tr = [...MATCH_TRACKS, RADIO_888].find((t) => t.id === arena.track) ?? MATCH_TRACKS[trackIdx++ % MATCH_TRACKS.length];
+  const tr = ALL_TRACKS.find((t) => t.id === arena.track) ?? MATCH_TRACKS[trackIdx++ % MATCH_TRACKS.length];
   music?.start(tr);
   hud.nowPlaying(tr.title, tr.artist);
   audio?.muffle(0);

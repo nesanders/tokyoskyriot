@@ -26,6 +26,12 @@ export interface PatternDef {
 
 export interface Section { name: string; bars: number; play: string[]; /** semitones applied to pitched notes (key changes) */ transpose?: number; }
 
+/** The shouts a track lends to the game (tip-off, buckets, dunks…). Each track only uses its own vocal recordings. */
+export interface VoxCalls {
+  start: string; score: string[]; tag: string; dunk: string[]; oop: string; funkReady: string; funkShot: string;
+  callBall: string; oppScore: string; overtime: string; win: [string, string]; lose: string;
+}
+
 export interface Track {
   id: string;
   title: string;
@@ -35,6 +41,7 @@ export interface Track {
   patterns: Record<string, PatternDef>;
   song: Section[];
   loopTo: number; // section index to loop back to
+  calls: VoxCalls;
 }
 
 interface Ev { step: number; sample: string; rate: number; vel: number; len: number; stutter: number; slice?: number; pitched?: boolean; }

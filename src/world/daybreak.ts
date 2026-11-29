@@ -358,7 +358,7 @@ export function buildDaybreakArena(): Arena {
   ];
   const sky = group.getObjectByName('sky') as THREE.Mesh;
   return {
-    id: 'daybreak', name: 'DAYBREAK HEIGHTS', track: 'skydeck',
+    id: 'daybreak', name: 'DAYBREAK HEIGHTS', track: 'morning',
     orbit: { rx: 42, rz: 34, h: 14 },
     fog: { color: theme.fog, near: 80, far: 420 },
     world, group, hoops, theme, courtHalfLen, courtHalfWid, spawns, inter,

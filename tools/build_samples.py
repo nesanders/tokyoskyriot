@@ -42,6 +42,33 @@ SOURCES = {
     242967: ('https://cdn.freesound.org/previews/242/242967_997039-hq.mp3', "Drumloop The 'Bigbeat a 100' - 4 bar - 100 BPM", 'Bronxio'),
     400707: ('https://cdn.freesound.org/previews/400/400707_1126957-hq.mp3', 'Subby Kick Drum', 'Mattc90'),
     422679: ('https://cdn.freesound.org/previews/422/422679_1954411-hq.mp3', "80's Power Snare", 'YellowTree'),
+    # --- added for per-track vocal sets (each source recording belongs to exactly one track)
+    419161: ('https://cdn.freesound.org/previews/419/419161_7048224-hq.mp3', 'ooh-aha.wav', 'ellenmentor'),
+    416412: ('https://cdn.freesound.org/previews/416/416412_8218607-hq.mp3', 'YO!!!.aif', 'exotonestudio'),
+    135648: ('https://cdn.freesound.org/previews/135/135648_2207512-hq.mp3', 'A One, A Two', 'davidbain'),
+    507760: ('https://cdn.freesound.org/previews/507/507760_2188-hq.mp3', 'HeyYoYouThinkTheyReady.wav', 'balloonhead'),
+    234907: ('https://cdn.freesound.org/previews/234/234907_4247372-hq.mp3', 'kabuki.wav', 'Kloudkicker1'),
+    323202: ('https://cdn.freesound.org/previews/323/323202_4347097-hq.mp3', 'yatta', 'Alivvie'),
+    323194: ('https://cdn.freesound.org/previews/323/323194_4347097-hq.mp3', 'hai/yes 2', 'Alivvie'),
+    220213: ('https://cdn.freesound.org/previews/220/220213_2907755-hq.mp3', 'Chorused Countup- Japanese', 'isitlocal'),
+    235093: ('https://cdn.freesound.org/previews/235/235093_950925-hq.mp3', 'japanese - awesome!.wav', 'Reitanna'),
+    235019: ('https://cdn.freesound.org/previews/235/235019_950925-hq.mp3', 'japanese - hey.wav', 'Reitanna'),
+    235020: ('https://cdn.freesound.org/previews/235/235020_950925-hq.mp3', 'japanese - hey2.wav', 'Reitanna'),
+    836586: ('https://cdn.freesound.org/previews/836/836586_2520418-hq.mp3', 'Angelic Female Vocal in Cathedral', 'CVLTIV8R'),
+    413713: ('https://cdn.freesound.org/previews/413/413713_2812020-hq.mp3', 'Voice Choir OOOH.wav', 'Uzbazur'),
+    727703: ('https://cdn.freesound.org/previews/727/727703_1690102-hq.mp3', 'female vocal 1 note', 'owstu'),
+    727704: ('https://cdn.freesound.org/previews/727/727704_1690102-hq.mp3', 'female vocal melody', 'owstu'),
+    852535: ('https://cdn.freesound.org/previews/852/852535_17675683-hq.mp3', 'Female Yell 2 - Single Yell - Oh', 'CAT-FOX_ALEX'),
+    509410: ('https://cdn.freesound.org/previews/509/509410_6738273-hq.mp3', 'jumping "hop!" sound!', 'jburunet'),
+    320739: ('https://cdn.freesound.org/previews/320/320739_2559395-hq.mp3', 'Yeah!', 'druki'),
+    546061: ('https://cdn.freesound.org/previews/546/546061_12187251-hq.mp3', 'good morning - Australian female voice', 'FunnyVoices'),
+    564938: ('https://cdn.freesound.org/previews/564/564938_12606404-hq.mp3', 'WAKEY WAKEY EGGS', 'Anzbot'),
+    245260: ('https://cdn.freesound.org/previews/245/245260_1676145-hq.mp3', '[Vocal] female counting 1...2...3...4', 'waveplaySFX'),
+    537816: ('https://cdn.freesound.org/previews/537/537816_10485775-hq.mp3', 'hey hey you', 'Legnalegna55'),
+    536895: ('https://cdn.freesound.org/previews/536/536895_10485775-hq.mp3', 'COME ON YO LETS DO THIS.', 'Legnalegna55'),
+    794498: ('https://cdn.freesound.org/previews/794/794498_17081855-hq.mp3', 'Weird Girl Vocal FX - "Ooh Baby!"', 'WatermelonDreams'),
+    815414: ('https://cdn.freesound.org/previews/815/815414_2520418-hq.mp3', 'Soulful Pitch Shift Female Vocals', 'CVLTIV8R'),
+    347116: ('https://cdn.freesound.org/previews/347/347116_369949-hq.mp3', 'Excited Chant Shout Vox', 'NovaSoundTechnology'),
 }
 
 # name: (source id, start s, end s, options)
@@ -94,6 +121,44 @@ CUTS = {
     'brkBig':    (242967, 0.0, 9.6, {'kind': 'loop', 'bpm': 100, 'bars': 4}),
     'kickReal':  (400707, 0.0, 0.5, {}),
     'snareReal': (422679, 0.0, 0.7, {}),
+    # --- SKYDECK BOUNCE extras (ellenmentor)
+    'oohAha':    (419161, 0.1, 2.96, {}),
+    'ahEllen':   (419161, 5.79, 7.35, {}),
+    # --- NEON EXPRESS extras
+    'yo':        (416412, 0.06, 0.9, {}),
+    # --- RADIO 88.8 extras
+    'aOneATwo':  (135648, 0.0, 1.25, {}),
+    'count1234': (135648, 1.36, 2.8, {}),
+    'heyYo':     (507760, 0.06, 0.95, {}),
+    'thinkReady': (507760, 2.43, 3.66, {}),
+    # --- MATSURI BREAKS
+    'kabukiYo':  (234907, 0.0, 1.3, {'root': 71}),
+    'yatta':     (323202, 0.05, 1.58, {}),
+    'hai':       (323194, 0.03, 0.58, {}),
+    'ichiNiSan': (220213, 0.2, 1.75, {}),
+    'sugoi':     (235093, 0.02, 0.7, {}),
+    'heyJ':      (235019, 0.02, 0.44, {}),
+    'heyJ2':     (235020, 0.05, 0.45, {}),
+    # --- SKYWARD SAILS (Cloudreach)
+    'angelOoh':  (836586, 0.0, 2.9, {'root': 66}),
+    'choirOh':   (413713, 0.25, 8.25, {'root': 48}),
+    'fNote':     (727703, 0.28, 1.36, {'root': 60}),
+    'fPhrase':   (727704, 0.05, 2.55, {}),
+    'yellOh':    (852535, 0.0, 1.22, {'root': 82}),
+    'hop':       (509410, 0.8, 1.4, {}),
+    'skyYeah':   (320739, 0.0, 2.25, {}),
+    # --- MORNING SLOPE (Daybreak)
+    'goodMorning': (546061, 0.25, 1.02, {}),
+    'wakey':     (564938, 0.03, 1.16, {}),
+    'count4F':   (245260, 0.0, 2.24, {}),
+    'heyHey':    (537816, 0.0, 0.66, {}),
+    'heyYou':    (537816, 1.33, 2.1, {}),
+    'comeOn':    (536895, 0.04, 0.62, {}),
+    'yeahLeg':   (536895, 0.82, 1.32, {}),
+    'letsDoThis': (536895, 1.8, 2.78, {}),
+    'oohBaby':   (794498, 0.35, 1.92, {}),
+    'soulRise':  (815414, 0.98, 3.95, {'root': 66}),
+    'chant':     (347116, 0.0, 0.8, {}),
 }
 
 

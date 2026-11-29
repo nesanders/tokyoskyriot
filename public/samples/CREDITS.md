@@ -26,3 +26,29 @@ Credit is not required but is given with thanks.
 - "Drumloop The 'Bigbeat a 100' - 4 bar - 100 BPM" by Bronxio — https://freesound.org/s/242967/
 - "Subby Kick Drum" by Mattc90 — https://freesound.org/s/400707/
 - "80's Power Snare" by YellowTree — https://freesound.org/s/422679/
+- "ooh-aha.wav" by ellenmentor — https://freesound.org/s/419161/
+- "YO!!!.aif" by exotonestudio — https://freesound.org/s/416412/
+- "A One, A Two" by davidbain — https://freesound.org/s/135648/
+- "HeyYoYouThinkTheyReady.wav" by balloonhead — https://freesound.org/s/507760/
+- "kabuki.wav" by Kloudkicker1 — https://freesound.org/s/234907/
+- "yatta" by Alivvie — https://freesound.org/s/323202/
+- "hai/yes 2" by Alivvie — https://freesound.org/s/323194/
+- "Chorused Countup- Japanese" by isitlocal — https://freesound.org/s/220213/
+- "japanese - awesome!.wav" by Reitanna — https://freesound.org/s/235093/
+- "japanese - hey.wav" by Reitanna — https://freesound.org/s/235019/
+- "japanese - hey2.wav" by Reitanna — https://freesound.org/s/235020/
+- "Angelic Female Vocal in Cathedral" by CVLTIV8R — https://freesound.org/s/836586/
+- "Voice Choir OOOH.wav" by Uzbazur — https://freesound.org/s/413713/
+- "female vocal 1 note" by owstu — https://freesound.org/s/727703/
+- "female vocal melody" by owstu — https://freesound.org/s/727704/
+- "Female Yell 2 - Single Yell - Oh" by CAT-FOX_ALEX — https://freesound.org/s/852535/
+- "jumping "hop!" sound!" by jburunet — https://freesound.org/s/509410/
+- "Yeah!" by druki — https://freesound.org/s/320739/
+- "good morning - Australian female voice" by FunnyVoices — https://freesound.org/s/546061/
+- "WAKEY WAKEY EGGS" by Anzbot — https://freesound.org/s/564938/
+- "[Vocal] female counting 1...2...3...4" by waveplaySFX — https://freesound.org/s/245260/
+- "hey hey you" by Legnalegna55 — https://freesound.org/s/537816/
+- "COME ON YO LETS DO THIS." by Legnalegna55 — https://freesound.org/s/536895/
+- "Weird Girl Vocal FX - "Ooh Baby!"" by WatermelonDreams — https://freesound.org/s/794498/
+- "Soulful Pitch Shift Female Vocals" by CVLTIV8R — https://freesound.org/s/815414/
+- "Excited Chant Shout Vox" by NovaSoundTechnology — https://freesound.org/s/347116/
