@@ -35,7 +35,57 @@ export class Replay {
   speed = 1;
   private evIdx = 0;
 
+  /** photo mode: posing a recorded moment by hand (no events, no recording) */
+  scrubbing = false;
+  private scrubOwn = false;
+
   track(o: THREE.Object3D) { this.objs.push(o); }
+
+  /**
+   * Photo mode timeline. During a replay it scrubs that replay's window (playback resumes from
+   * there); otherwise it scrubs the whole buffer, starting at the latest moment, and puts the
+   * live state back afterwards.
+   */
+  beginScrub() {
+    if (this.scrubbing) return true;
+    if (this.playing) { this.scrubbing = true; this.scrubOwn = false; return true; }
+    if (this.count < 2) return false;
+    this.t0 = this.earliest;
+    this.t1 = this.frameAt(this.count - 1).t;
+    this.t = this.t1;
+    this.saveLive();
+    this.scrubbing = true; this.scrubOwn = true;
+    return true;
+  }
+  seek(t: number) {
+    if (!this.scrubbing) return;
+    this.t = Math.min(this.t1, Math.max(this.t0, t));
+    if (this.playing) {
+      // re-arm effects from the new point so playback doesn't fire everything skipped over
+      this.evIdx = this.events.findIndex((e) => e.t >= this.t);
+      if (this.evIdx < 0) this.evIdx = this.events.length;
+    }
+    this.apply();
+  }
+  endScrub() {
+    if (!this.scrubbing) return;
+    this.scrubbing = false;
+    if (this.scrubOwn) this.restoreLive();
+  }
+  private saveLive() {
+    this.saved = {
+      vis: this.objs.map((o) => o.visible),
+      tex: this.faces.map((f) => (f.material as THREE.MeshBasicMaterial).map),
+      op: this.fadeMats.map((m) => m.opacity),
+    };
+  }
+  private restoreLive() {
+    if (!this.saved) return;
+    this.objs.forEach((o, i) => { o.visible = this.saved!.vis[i]; });
+    this.faces.forEach((f, i) => { (f.material as THREE.MeshBasicMaterial).map = this.saved!.tex[i]; });
+    this.fadeMats.forEach((m, i) => { m.opacity = this.saved!.op[i]; });
+    this.saved = null;
+  }
   trackFace(face: THREE.Mesh) { this.faces.push(face); }
   /** a mesh whose material opacity matters (blob shadows) */
   trackOpacity(m: THREE.MeshBasicMaterial) { this.fadeMats.push(m); }
@@ -66,7 +116,7 @@ export class Replay {
 
   /** Snapshot the tracked objects (call once per rendered frame; throttled to RATE). */
   record(t: number) {
-    if (this.playing || t - this.lastRec < 1 / RATE - 1e-4) return;
+    if (this.playing || this.scrubbing || t - this.lastRec < 1 / RATE - 1e-4) return;
     this.lastRec = t;
     const n = this.objs.length;
     let f = this.frames[this.head];
@@ -107,11 +157,7 @@ export class Replay {
     this.events.sort((a, b) => a.t - b.t);
     this.evIdx = this.events.findIndex((e) => e.t >= this.t0);
     if (this.evIdx < 0) this.evIdx = this.events.length;
-    this.saved = {
-      vis: this.objs.map((o) => o.visible),
-      tex: this.faces.map((f) => (f.material as THREE.MeshBasicMaterial).map),
-      op: this.fadeMats.map((m) => m.opacity),
-    };
+    this.saveLive();
     this.playing = true;
     this.apply();
     return true;
@@ -135,12 +181,8 @@ export class Replay {
   stop() {
     if (!this.playing) return;
     this.playing = false;
-    if (this.saved) {
-      this.objs.forEach((o, i) => { o.visible = this.saved!.vis[i]; });
-      this.faces.forEach((f, i) => { (f.material as THREE.MeshBasicMaterial).map = this.saved!.tex[i]; });
-      this.fadeMats.forEach((m, i) => { m.opacity = this.saved!.op[i]; });
-    }
-    this.saved = null;
+    this.scrubbing = false;
+    this.restoreLive();
     // the live state continues from here: don't replay this stretch again
     this.count = 0;
     this.lastRec = -1;

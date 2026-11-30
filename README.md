@@ -147,7 +147,8 @@ face and shadow, the ball, moving hazards) rather than re-simulating, since the 
 
 **Photo mode** (pause menu): a free camera over the frozen match. WASD to fly, mouse to look (click to lock), Space /
 Shift up and down, E / Q or the wheel to zoom, K to cycle filters (Manga, Film, Vivid, Neon Night), H to show the
-gameplay markers, R to reset, J or click to save a PNG (without the HUD), Esc to go back. Gamepad and touch work too.
+gameplay markers, Z / X to scrub back and forward through the last few seconds (or through the replay, if you
+paused during one) to catch the exact moment, R to reset, J or click to save a PNG (without the HUD), Esc to go back. Gamepad and touch work too.
 
 ## Readability
 

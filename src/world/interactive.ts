@@ -286,6 +286,13 @@ export class Drone {
       this.mesh.add(lamp);
     }
   }
+  /** save / restore path progress (used to make a mover wait outside a keep-clear zone) */
+  snapshot() { return { seg: this.seg, u: this.u, dirSign: this.dirSign, heading: this.heading, pos: this.pos.clone() }; }
+  restore(s: ReturnType<Drone['snapshot']>) {
+    this.seg = s.seg; this.u = s.u; this.dirSign = s.dirSign; this.heading = s.heading; this.pos.copy(s.pos);
+    this.mesh.position.copy(this.pos);
+  }
+
   update(dt: number, t: number) {
     const P = this.path;
     let a = P[this.seg], b = P[(this.seg + 1) % P.length];
@@ -470,6 +477,11 @@ export class Interactives {
   currents: Current[] = [];
   geysers: Geyser[] = [];
   wind: WindGust | null = null;
+  /**
+   * While set (the crew-select lineup stands at centre court), moving hazards don't enter this
+   * circle: they wait at its edge, like a truck stopped at the crossing, and carry on once cleared.
+   */
+  keepClear: { x: number; z: number; r: number } | null = null;
   private cds = new Map<object, Map<Skater, number>>();
 
   add<T extends { mesh: THREE.Object3D }>(list: T[], o: T) { list.push(o); this.group.add(o.mesh); return o; }
@@ -494,7 +506,17 @@ export class Interactives {
     for (const b of this.boosts) b.update(t);
     for (const p of this.pads) p.update(dt, t);
     for (const p of this.powers) p.update(dt, t);
-    for (const d of this.drones) d.update(dt, t);
+    for (const d of this.drones) {
+      const kc = this.keepClear;
+      if (!kc) { d.update(dt, t); continue; }
+      const reach = kc.r + d.hitR + (d.look === 'truck' ? 3 : 0); // trucks are long
+      const before = Math.hypot(d.pos.x - kc.x, d.pos.z - kc.z);
+      const snap = d.snapshot();
+      d.update(dt, t);
+      const after = Math.hypot(d.pos.x - kc.x, d.pos.z - kc.z);
+      // entering (or pushing deeper in) is refused; anything already inside may drive out
+      if (after < reach && after < before) d.restore(snap);
+    }
     for (const c of this.currents) c.update(dt);
     for (const g of this.geysers) g.update(dt, t);
     this.wind?.update(dt);

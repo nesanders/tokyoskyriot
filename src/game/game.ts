@@ -151,6 +151,7 @@ export class Game implements GameCtx {
     this.humanArrow.visible = v;
     for (const m of this.mateMarkers) m.visible = v;
     this.markersOn = v;
+    this.carrierRing.visible = v && !!this.ball.owner;
   }
   private markersOn = true;
 
@@ -876,7 +877,7 @@ export class Game implements GameCtx {
 
   /** visual sync, once per rendered frame */
   sync(dt: number) {
-    if (this.replay.playing) { this.o.hud.setScore(this.score[0], this.score[1]); return; }
+    if (this.replay.playing || this.replay.scrubbing) { this.o.hud.setScore(this.score[0], this.score[1]); return; }
     // keep the player visible: scenery between the camera and the player's chest dissolves
     const cam = this.camera.cam;
     cam.updateMatrixWorld();

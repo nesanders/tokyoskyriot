@@ -139,8 +139,11 @@ function setArena(id: string) {
   if (arena && arenaId === arenaKey(id)) return;
   if (arena) scene.remove(arena.group);
   arenaId = arenaKey(id);
+  const kc = arena?.inter.keepClear ?? null;
+  if (arena) arena.inter.keepClear = null;
   arena = getArena(id);
   arena.ambientInteractives = true;
+  arena.inter.keepClear = lineupOn ? kc ?? { x: 0, z: 2.5, r: 6.5 } : null;
   scene.add(arena.group);
   scene.fog = new THREE.Fog(arena.fog.color, arena.fog.near, arena.fog.far);
   applyQuality();
@@ -176,8 +179,10 @@ function showLineup(a: Team, b: Team | null) {
   if (b) crewModels(b).forEach((m, i) => { m.root.position.set(1.3 + i * 1.15, 0, i === 0 ? 0.4 : 0); m.root.rotation.set(0, -0.35, 0); lineup.add(m.root); });
   if (!lineup.parent) scene.add(lineup);
   lineupOn = true;
+  // keep moving hazards (Shotengai's delivery truck crosses mid-court) off the lineup and the camera in front of it
+  arena.inter.keepClear = { x: 0, z: 2.5, r: 6.5 };
 }
-function clearLineup() { lineup.clear(); scene.remove(lineup); lineupOn = false; }
+function clearLineup() { lineup.clear(); scene.remove(lineup); lineupOn = false; if (arena) arena.inter.keepClear = null; }
 
 function statBars(t: Team) {
   const st = teamStats(t);
@@ -479,7 +484,7 @@ function settingsMenu(back: () => void) {
 // ---------------------------------------------------------------------------
 const FILTERS = ['NO FILTER', 'MANGA', 'FILM', 'VIVID', 'NEON NIGHT'];
 const photo = {
-  on: false, yaw: 0, pitch: 0, fov: 62, markers: false, postWas: true,
+  on: false, yaw: 0, pitch: 0, fov: 62, markers: false, postWas: true, scrub: false,
   pos: new THREE.Vector3(), start: new THREE.Vector3(), startYaw: 0, startPitch: 0,
   saved: { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 62 },
 };
@@ -492,8 +497,11 @@ const photoHelp = () => {
     ? 'L-stick move · R-stick look · A / RT up · LT down · Y / LB zoom · X snap · B filter · Start back'
     : d === 'touch'
       ? 'drag to look · stick to move · JUMP/BOOST up/down · STEAL/TRICK zoom · SHOOT snap · PASS filter · II back'
-      : 'WASD move · mouse look (click) · SPACE / SHIFT up / down · E / Q or wheel zoom · J or click SNAP · K filter · H markers · R reset · ESC back';
-  photoBar.innerHTML = `<b>PHOTO MODE</b><span class="pf">${FILTERS[post.filter]}</span><span class="pk">${keys}</span>`;
+      : 'WASD move · mouse look (click) · SPACE / SHIFT up / down · E / Q or wheel zoom · Z / X scrub · J or click SNAP · K filter · H markers · R reset · ESC back';
+  const tl = photo.scrub && game
+    ? `<span class="ptl"><i>${d === 'keyboard' ? 'Z' : ''}</i><em><u style="left:${(100 * (game.replay.t - game.replay.t0) / Math.max(0.01, game.replay.t1 - game.replay.t0)).toFixed(1)}%"></u></em><i>${d === 'keyboard' ? 'X' : ''}</i>${(game.replay.t - game.replay.t1).toFixed(1)}s</span>`
+    : '';
+  photoBar.innerHTML = `<b>PHOTO MODE</b><span class="pf">${FILTERS[post.filter]}</span>${tl}<span class="pk">${keys}</span>`;
 };
 
 function enterPhoto() {
@@ -513,6 +521,7 @@ function enterPhoto() {
   post.enabled = true; // filters live in the post pass; the match is frozen, so full effects are affordable
   hud.show(false);
   touch.show(false);
+  photo.scrub = game.replay.beginScrub();
   photoBar.classList.remove('hidden');
   photoHelp();
   audio?.muffle(0.5);
@@ -521,6 +530,7 @@ function enterPhoto() {
 function exitPhoto() {
   if (!game) return;
   photo.on = false;
+  game.replay.endScrub();
   post.filter = 0;
   post.enabled = photo.postWas;
   applyQuality();
@@ -548,7 +558,10 @@ function snapPhoto() {
 
 let photoWheel = 0;
 window.addEventListener('wheel', (e) => { if (photo.on) { photoWheel += Math.sign(e.deltaY); e.preventDefault(); } }, { passive: false });
+const photoKeys = new Set<string>();
+window.addEventListener('keyup', (e) => photoKeys.delete(e.code));
 window.addEventListener('keydown', (e) => {
+  if (photo.on) photoKeys.add(e.code);
   if (!photo.on || e.repeat) return;
   if (e.code === 'KeyH') { photo.markers = !photo.markers; game?.setMarkersVisible(photo.markers); }
 });
@@ -560,6 +573,11 @@ function updatePhoto(dt: number, f: typeof input.frame) {
   if (f.pressed.shoot) snapPhoto();
   if (f.pressed.pass) { post.filter = (post.filter + 1) % FILTERS.length; photoHelp(); }
   if (f.pressed.camReset) { photo.pos.copy(photo.start); photo.yaw = photo.startYaw; photo.pitch = photo.startPitch; photo.fov = photo.saved.fov; }
+  // replay timeline: Z / X scrub back and forward through the last few seconds
+  if (photo.scrub) {
+    const dir = (photoKeys.has('KeyX') ? 1 : 0) - (photoKeys.has('KeyZ') ? 1 : 0);
+    if (dir) { game.replay.seek(game.replay.t + dir * dt * 1.2); photoHelp(); }
+  }
   // look
   photo.yaw -= f.camX; photo.pitch = THREE.MathUtils.clamp(photo.pitch - f.camY, -1.45, 1.45);
   // fly
@@ -792,4 +810,4 @@ requestAnimationFrame(frame);
 void init();
 
 // debug handle for testing in the console
-(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena, crewMenu, debugView, lineup, get lineupModels() { return [...lineupModels.values()].flat(); }, results, roadTripMenu, tick: step, coach, quitToMenu };
+(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena, crewMenu, get currentArena() { return arena; }, debugView, lineup, get lineupModels() { return [...lineupModels.values()].flat(); }, results, roadTripMenu, tick: step, coach, quitToMenu };
