@@ -151,9 +151,44 @@ export class Skater {
   }
 
   // -------------------------------------------------------------------------
+  /**
+   * Teleport onto open ground near (x, z): the nearest spot that isn't inside solid geometry or
+   * outside the world. Used for inbound placement and to rescue a body pushed into a solid.
+   */
+  placeNear(ctx: GameCtx, x: number, z: number, maxY = Infinity) {
+    const w = ctx.world;
+    const ok = (px: number, pz: number) => px > w.minX + 0.3 && px < w.maxX - 0.3 && pz > w.minZ + 0.3 && pz < w.maxZ - 0.3 && w.groundAt(px, pz) <= maxY;
+    let fx = x, fz = z;
+    if (!ok(x, z)) {
+      search: for (const r of [0.5, 0.9, 1.4, 2, 2.8, 3.8, 5, 6.5, 8.5]) {
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2;
+          const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+          if (ok(px, pz)) { fx = px; fz = pz; break search; }
+        }
+      }
+    }
+    this.pos.set(fx, w.groundAt(fx, fz), fz);
+    this.vel.set(this.vel.x * 0.3, 0, this.vel.z * 0.3);
+    this.grounded = true;
+    if (this.state === 'air' || this.state === 'skate') this.state = 'skate';
+    w.normalAt(fx, fz, this.normal);
+  }
+
+  /** Bodies shoved into a solid (skater pile-ups, knockbacks) or out of the world get put back. */
+  private unstick(ctx: GameCtx) {
+    if (this.state === 'grind' || this.state === 'dunk' || this.state === 'hang' || this.state === 'wall') return;
+    const w = ctx.world, p = this.pos;
+    const inside = p.x >= w.minX && p.x <= w.maxX && p.z >= w.minZ && p.z <= w.maxZ;
+    if (inside && w.groundAt(p.x, p.z) - p.y <= PHYS.stepHeight + 0.05) return;
+    // out of the world: any open ground will do; inside a block: ground no higher than the feet
+    this.placeNear(ctx, p.x, p.z, inside ? p.y + PHYS.stepHeight : Infinity);
+  }
+
   update(dt: number, ctx: GameCtx) {
     const it = this.intent;
     const w = ctx.world;
+    this.unstick(ctx);
     this.stealCd -= dt; this.catchCd -= dt; this.railCd -= dt; this.wallBonk -= dt; this.wallCd -= dt; this.padCd -= dt;
     this.turboT -= dt; this.blockCd -= dt;
     if (this.blockT > 0) { this.blockT -= dt; if (this.blockT <= 0 && !this.blockHit) this.blockCd = Math.max(this.blockCd, 0.45); }

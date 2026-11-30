@@ -613,10 +613,12 @@ function step(now: number) {
 
   if (!arena) return;
 
+  // a menu that handled this frame's input (e.g. Esc = back/resume) must not also see it as 'pause'
+  const menuHadInput = menu.open;
   if (menu.open) menu.update(dt, f);
 
   if (game) {
-    if (f.pressed.pause && !menu.open) pauseMenu();
+    if (f.pressed.pause && !menu.open && !menuHadInput) pauseMenu();
     if (!game.paused) {
       acc += dt;
       let n = 0;

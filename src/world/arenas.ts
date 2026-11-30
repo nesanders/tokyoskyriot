@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { nearFadeTree } from '../render/toon';
+import { disposeTree } from '../render/dispose';
 import { COLORS } from '../config';
 import type { Arena } from './kit';
 import { buildRooftopArena } from './arena';
@@ -27,7 +28,7 @@ let cachePair = '';
 export function getArena(id: string): Arena {
   const pair = `${COLORS.teamA.short}|${COLORS.teamB.short}`;
   if (pair !== cachePair) {
-    for (const a of cache.values()) a.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    for (const a of cache.values()) disposeTree(a.group);
     cache.clear();
     cachePair = pair;
   }

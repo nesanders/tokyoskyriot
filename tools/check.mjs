@@ -5,7 +5,8 @@
 //  3. crews + road trip    stat totals equal across crews; every crew's trip visits every other court once
 //  4. build                vite build
 //  5. matches              one AI-vs-AI match per court in headless Chromium (needs Playwright):
-//                          no page errors, no NaN positions, and the scoring mix (dunks / jump shots / blocks)
+//                          no page errors, NaNs, skaters leaving the world or stuck, free balls stuck in
+//                          geometry or dead; scoring mix (dunks / jump shots / blocks); no GPU leak per match
 import { spawn, spawnSync } from 'child_process';
 import { createRequire } from 'module';
 import { build } from 'esbuild';
@@ -66,6 +67,7 @@ else if (!failures.length) {
       const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
+      page.on('console', (m) => { const t = m.text(); if (m.type() === 'error' || (m.type() === 'warning' && /THREE/.test(t))) errors.push(`console.${m.type()}: ${t.slice(0, 200)}`); });
       await page.goto(`http://localhost:${port}/`);
       await page.waitForSelector('.boot.ready', { timeout: 120000 });
       await page.keyboard.press('KeyX');
@@ -79,20 +81,42 @@ else if (!failures.length) {
           const g = o.game; g.autopilot = true;
           const ev = {}; const st = g.style.bind(g);
           g.style = (s, t, p) => { ev[t] = (ev[t] || 0) + 1; return st(s, t, p); };
-          let shots = 0, dunks = 0, nan = false;
+          let shots = 0, dunks = 0, nan = false, ballStill = 0;
+          const W = g.world, bad = {};
+          const flag = (k) => { bad[k] = (bad[k] || 0) + 1; };
+          const since = new Map(g.skaters.map((s) => [s, [s.state, 0]]));
           const rs = g.releaseShot.bind(g); g.releaseShot = (...x) => { shots++; return rs(...x); };
           const ds = g.dunkSlam.bind(g); g.dunkSlam = (s) => { dunks++; return ds(s); };
           for (let k = 0; k < 60 * secs; k++) {
             g.update(1 / 60);
             if (k % 10 === 0) { g.sync(1 / 6); for (const s of g.skaters) if (!Number.isFinite(s.pos.x + s.pos.y + s.pos.z)) nan = true; }
+            // invariants
+            for (const s of g.skaters) {
+              const p = s.pos;
+              if (p.x < W.minX - 0.5 || p.x > W.maxX + 0.5 || p.z < W.minZ - 0.5 || p.z > W.maxZ + 0.5 || p.y > 30) flag('skater left the world');
+              const t = since.get(s); if (t[0] === s.state) t[1] += 1 / 60; else { t[0] = s.state; t[1] = 0; }
+              const lim = { stun: 4, grind: 9, wall: 5, dunk: 2.5, hang: 3, air: 8 }[s.state];
+              if (lim && t[1] > lim) { flag(`skater stuck in ${s.state}`); t[1] = 0; }
+            }
+            const b = g.ball, bp = b.pos;
+            if (!b.owner && W.groundAt(bp.x, bp.z) > bp.y + 0.4 && W.groundAt(bp.x, bp.z) < 30) flag('free ball inside geometry');
+            if (!b.owner && b.vel.length() < 0.2 && g.state === 'play') { ballStill += 1 / 60; if (ballStill > 8) { flag('ball dead for 8s'); ballStill = 0; } } else ballStill = 0;
           }
-          return { score: g.score, shots, dunks, blocks: (ev['REJECTED!'] || 0) + (ev['STUFFED!'] || 0), steals: ev['STEAL!'] || 0, nan };
+          return { score: g.score, shots, dunks, blocks: (ev['REJECTED!'] || 0) + (ev['STUFFED!'] || 0), steals: ev['STEAL!'] || 0, nan, bad };
         }, [court, a, b, SIM_SECONDS]);
         console.log(`  ${court.padEnd(12)} ${String(res.score[0]).padStart(2)}–${String(res.score[1]).padEnd(4)} ${String(res.dunks).padStart(5)} ${String(res.shots).padStart(8)} ${String(res.blocks).padStart(7)} ${String(res.steals).padStart(7)}`);
         if (res.nan) fail(`${court}: a skater position went NaN`);
+        for (const [k, n] of Object.entries(res.bad)) fail(`${court}: ${k} (${n}x)`);
         if (res.score[0] + res.score[1] === 0) fail(`${court}: nobody scored in ${SIM_SECONDS}s`);
       }
-      if (errors.length) fail('page errors:\n    ' + [...new Set(errors)].join('\n    ')); else ok('no page errors');
+      if (errors.length) fail('page errors:\n    ' + [...new Set(errors)].join('\n    ')); else ok('no page errors, no invariant breaks');
+      // GPU resources must not grow across repeated match start/quit
+      const mem = await page.evaluate(() => {
+        const o = window.__oop, info = o.renderer.info.memory, out = [];
+        for (let i = 0; i < 4; i++) { o.startGame('match'); o.game.update(1 / 60); o.quitToMenu(); out.push(info.geometries + info.textures); }
+        return out;
+      });
+      if (mem[3] > mem[1] + 20) fail(`GPU resources grow across matches: ${mem.join(' -> ')}`); else ok(`no GPU leak across matches (${mem.join(', ')})`);
       await browser.close();
     } finally { server.kill(); }
   }

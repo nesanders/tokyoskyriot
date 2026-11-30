@@ -242,7 +242,7 @@ export function buildStreetArena(): Arena {
   for (const [vx, sz] of [[-22, 1], [-7.5, -1], [7.5, 1], [22, -1], [-14, -1], [14, 1]] as const) {
     const vz = sz * (FZ - 0.45);
     world.add(new Box(vx - 0.5, vx + 0.5, vz - 0.35, vz + 0.35, 1.9, 'vending'));
-    B.box(1.0, 1.9, 0.7, vx, 0.95, vz, toon(['#ff2e88', '#1ee3ff', '#ffd400', '#5cff6a'][Math.abs(vx) % 4], { bands: 3 }), 0.03);
+    B.box(1.0, 1.9, 0.7, vx, 0.95, vz, toon(['#ff2e88', '#1ee3ff', '#ffd400', '#5cff6a'][Math.floor(Math.abs(vx)) % 4], { bands: 3 }), 0.03);
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 1.2), glow(0xfff6e0, 1.3));
     panel.position.set(vx, 1.15, vz - sz * 0.36);
     if (sz < 0) panel.rotation.y = Math.PI;

@@ -35,6 +35,7 @@ export class AIBrain {
   private pressPass: Skater | null = null;
   private pressSteal = false;
   private blockJitter = 0;
+  private pressBlock = false;
   private pressJump = false;
   private trickT = 0;
   hesitation = 0;
@@ -54,7 +55,9 @@ export class AIBrain {
       this.decide(g);
     }
     // fire queued button presses
-    if (this.pressShoot) { it.shootPressed = true; it.shoot = true; this.pressShoot = false; }
+    if (this.pressShoot) { if (s.hasBall(g)) { it.shootPressed = true; it.shoot = true; } this.pressShoot = false; }
+    // a block leap is the shoot button without the ball: never let a queued block turn into a shot
+    if (this.pressBlock) { if (!s.hasBall(g)) it.shootPressed = true; this.pressBlock = false; }
     if (this.pressPass) { it.passPressed = true; it.passTarget = this.pressPass; this.pressPass = null; }
     if (this.pressSteal) { it.stealPressed = true; this.pressSteal = false; }
     if (this.pressJump) { it.jumpPressed = true; it.jump = true; this.pressJump = false; } else it.jump = false;
@@ -373,7 +376,7 @@ export class AIBrain {
       if (mark.shooting && dm < 2.6 && s.grounded && s.blockCd <= 0) {
         const react = 0.1 + (1 - this.skill) * 0.22 + this.blockJitter;
         if (mark.shootT > react) {
-          if (Math.random() < 0.45 + 0.4 * this.skill * s.def.stats.defense) this.pressShoot = true;
+          if (Math.random() < 0.45 + 0.4 * this.skill * s.def.stats.defense) this.pressBlock = true;
           this.blockJitter = rand(-0.05, 0.12);
         }
         this.target.copy(mark.pos);
@@ -386,7 +389,7 @@ export class AIBrain {
     const dc = hDist(s.pos, carrier.pos);
     if (carrier.state === 'dunk' && dc < 3.2) {
       this.target.copy(carrier.pos).setY(0);
-      if (s.grounded && s.blockCd <= 0) this.pressShoot = true;
+      if (s.grounded && s.blockCd <= 0) this.pressBlock = true;
     }
     // rim protector: the defender furthest from the ball parks under the rim when the ball is coming
     const team = g.skaters.filter((o) => o.team === s.team && !o.isHuman && o.state !== 'stun');
@@ -395,7 +398,7 @@ export class AIBrain {
       this.target.copy(hoop.rim).setY(0);
       this.target.x += hoop.toCourt * 1.6;
       this.arrive = 0.6;
-      if ((carrier.state === 'dunk' || (carrier.airborne && hDist(carrier.pos, hoop.rim) < 5)) && s.grounded && s.blockCd <= 0) this.pressShoot = true;
+      if ((carrier.state === 'dunk' || (carrier.airborne && hDist(carrier.pos, hoop.rim) < 5)) && s.grounded && s.blockCd <= 0) this.pressBlock = true;
     }
     // help defence: the closest non-marking defender steps in front of a driving carrier
     if (!markHas && carrierNearRim && dc < 4 && Math.random() < 0.5) {

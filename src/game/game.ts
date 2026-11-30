@@ -12,6 +12,7 @@ import { ChaseCamera } from './camera';
 import type { GameCtx } from './types';
 import { Particles, Overlay, Trail, Puffs, Shockwaves } from '../render/fx';
 import { SEE_THROUGH } from '../render/toon';
+import { disposeTree } from '../render/dispose';
 import type { HUD } from '../ui/hud';
 import type { AudioEngine } from '../audio/engine';
 import type { Sequencer, VoxCalls } from '../audio/sequencer';
@@ -54,6 +55,7 @@ export class Game implements GameCtx {
   possTeam = -1;
   state: State = 'intro';
   stateT = 0;
+  private endFired = false;
   overtime = false;
   inboundProtect = 0;
   callRequest: Skater | null = null;
@@ -131,6 +133,9 @@ export class Game implements GameCtx {
     for (const s of this.skaters) sc.remove(s.model.root, s.shadow);
     for (const t of this.trails.values()) sc.remove(t.mesh);
     sc.remove(this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points, this.puffs.points, this.waves.group, this.humanArrow, this.carrierRing, ...this.mateMarkers);
+    // free the GPU side of everything this match created (the arena itself is cached and reused)
+    for (const o of [...this.skaters.flatMap((x) => [x.model.root, x.shadow]), ...[...this.trails.values()].map((t) => t.mesh),
+      this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points, this.puffs.points, this.waves.group, this.humanArrow, this.carrierRing, ...this.mateMarkers]) disposeTree(o);
     this.o.audio?.loop('roll', 0);
     this.o.audio?.loop('grind', 0);
   }
@@ -655,6 +660,9 @@ export class Game implements GameCtx {
       }
     } else if (this.state === 'scored') {
       if (this.stateT > MATCH.scoredPause) this.inbound();
+    } else if (this.state === 'end') {
+      // results after the victory/defeat banner, on game time so a quit or restart cancels it
+      if (!this.endFired && this.stateT > 3.5) { this.endFired = true; this.o.onEnd?.(this.score); }
     } else if (this.state === 'play' && o.mode === 'match') {
       if (this.clock > 0) {
         this.clock -= dt;
@@ -943,7 +951,7 @@ export class Game implements GameCtx {
     this.arena.onScore?.(scorerTeam, hoop.rim);
     if (shot && !shot.dunk) {
       shot.shooter.model.animator.trigger('celebrate');
-      for (const m of this.skaters) if (m.team === shot.team && m !== shot.shooter && Math.random() < 0.5) setTimeout(() => m.model.animator.trigger('celebrate'), 200 + Math.random() * 400);
+      for (const m of this.skaters) if (m.team === shot.team && m !== shot.shooter && Math.random() < 0.5) m.model.animator.trigger('celebrate');
     }
     this.hype = Math.max(this.hype, 0.6);
     this.sfx('swish', hoop.rim);
@@ -977,14 +985,15 @@ export class Game implements GameCtx {
     const cands = this.skaters.filter((s) => s.team === team);
     const s = cands.reduce((a, c) => (hDist(a.pos, hoop.rim) < hDist(c.pos, hoop.rim) ? a : c));
     // place the inbounder under their own basket
-    s.pos.set(hoop.rim.x + hoop.toCourt * 2.5, 0, rand(-1, 1));
+    s.state = 'skate'; s.rail = null; s.stun = 0;
+    const floor = this.world.groundAt(hoop.rim.x + hoop.toCourt * 5, 0) + PHYS.stepHeight; // court level, never a box top
+    s.placeNear(this, hoop.rim.x + hoop.toCourt * 2.5, rand(-1, 1), floor);
     s.vel.set(hoop.toCourt * 3, 0, 0);
-    s.state = 'skate'; s.grounded = true; s.rail = null; s.stun = 0;
     s.facing = hoop.toCourt > 0 ? Math.PI / 2 : -Math.PI / 2;
     // push the scoring team back off the inbounder
     for (const x of this.skaters) {
       if (x.team === team) continue;
-      if (hDist(x.pos, s.pos) < 5) { x.pos.x += hoop.toCourt * 4; }
+      if (hDist(x.pos, s.pos) < 5 && x.state !== 'grind' && x.state !== 'dunk' && x.state !== 'hang' && x.state !== 'wall') x.placeNear(this, x.pos.x + hoop.toCourt * 4, x.pos.z, this.world.groundAt(x.pos.x, x.pos.z) + PHYS.stepHeight);
     }
     this.ball.give(s);
     this.possessionChange(team);
@@ -1022,7 +1031,6 @@ export class Game implements GameCtx {
     const won = this.score[0] > this.score[1];
     this.o.hud.announce(won ? 'VICTORY!' : 'DEFEAT', won ? '#ffd400' : '#ff4d2e', `${this.score[0]} — ${this.score[1]}`);
     this.o.music?.stinger(won ? [{ s: this.calls.win[0] }, { s: 'orch', ch: 'brass', at: 4 }, { s: this.calls.win[1], at: 8 }] : [{ s: 'scrRec' }, { s: this.calls.lose, at: 4, rate: 0.85 }]);
-    setTimeout(() => this.o.onEnd?.(this.score), 3500);
   }
 }
 

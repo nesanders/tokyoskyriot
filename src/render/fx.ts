@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { keepAlive } from './dispose';
 
 /** Pooled particle system (sparks, confetti, spray) as a single Points draw call. */
 export class Particles {
@@ -316,7 +317,7 @@ export function blobShadowMaterial(opacity = 0.5): THREE.MeshBasicMaterial {
     g.addColorStop(0.45, 'rgba(255,255,255,0.85)');
     g.addColorStop(1, 'rgba(255,255,255,0)');
     x.fillStyle = g; x.fillRect(0, 0, 64, 64);
-    blobTex = new THREE.CanvasTexture(c);
+    blobTex = keepAlive(new THREE.CanvasTexture(c));
   }
   return new THREE.MeshBasicMaterial({ color: 0x1a0b40, alphaMap: blobTex, transparent: true, opacity, depthWrite: false });
 }

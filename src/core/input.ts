@@ -31,7 +31,10 @@ export class Input {
   frame: Frame = { moveX: 0, moveY: 0, camX: 0, camY: 0, down: blank(), pressed: blank(), released: blank() };
   lastDevice: Device = 'keyboard';
   private keys = new Set<string>();
+  /** keys pressed since the last poll: a tap shorter than one frame still registers */
+  private taps = new Set<string>();
   private mouseBtn = new Set<number>();
+  private mouseTaps = new Set<number>();
   private mouseDX = 0; private mouseDY = 0;
   private prevDown = blank();
   private touchMove = { x: 0, y: 0 };
@@ -46,13 +49,15 @@ export class Input {
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
       this.keys.add(e.code);
+      this.taps.add(e.code);
       this.lastDevice = 'keyboard';
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => { this.keys.clear(); this.mouseBtn.clear(); });
+    window.addEventListener('blur', () => { this.keys.clear(); this.mouseBtn.clear(); this.taps.clear(); this.mouseTaps.clear(); });
     canvas.addEventListener('mousedown', (e) => {
       this.mouseBtn.add(e.button);
+      this.mouseTaps.add(e.button);
       this.lastDevice = 'keyboard';
     });
     window.addEventListener('mouseup', (e) => this.mouseBtn.delete(e.button));
@@ -80,15 +85,18 @@ export class Input {
     const f = this.frame;
     const down = blank();
     let mx = 0, my = 0;
-    const k = this.keys;
+    const k = new Set([...this.keys, ...this.taps]);
+    this.taps.clear();
     if (k.has('KeyW') || k.has('ArrowUp')) my += 1;
     if (k.has('KeyS') || k.has('ArrowDown')) my -= 1;
     if (k.has('KeyD') || k.has('ArrowRight')) mx += 1;
     if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
     for (const code of k) for (const a of KEYMAP[code] ?? []) down[a] = true;
-    if (this.mouseBtn.has(0) && this.pointerLocked) down.shoot = true;
-    if (this.mouseBtn.has(2) && this.pointerLocked) down.pass = true;
-    if (this.mouseBtn.has(1)) down.steal = true;
+    const mb = new Set([...this.mouseBtn, ...this.mouseTaps]);
+    this.mouseTaps.clear();
+    if (mb.has(0) && this.pointerLocked) down.shoot = true;
+    if (mb.has(2) && this.pointerLocked) down.pass = true;
+    if (mb.has(1)) down.steal = true;
     let cx = this.mouseDX * this.mouseSensitivity;
     let cy = this.mouseDY * this.mouseSensitivity * (this.invertY ? -1 : 1);
     this.mouseDX = this.mouseDY = 0;

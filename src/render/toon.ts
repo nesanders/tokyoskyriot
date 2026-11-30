@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COLORS } from '../config';
+import { keepAlive } from './dispose';
 
 // ---------------------------------------------------------------------------
 // Cel shading kit: hard-banded toon materials, rim light, inverted-hull ink.
@@ -23,9 +24,9 @@ function makeGradient(steps: number[]): THREE.DataTexture {
 }
 
 /** Two hard bands: classic early-2000s cel look. */
-export const GRADIENT_2 = makeGradient([0.42, 1.0]);
+export const GRADIENT_2 = keepAlive(makeGradient([0.42, 1.0]));
 /** Three bands for large environment surfaces so curvature still reads. */
-export const GRADIENT_3 = makeGradient([0.38, 0.72, 1.0]);
+export const GRADIENT_3 = keepAlive(makeGradient([0.38, 0.72, 1.0]));
 
 /**
  * Tiling value-noise texture used to break up large flat surfaces (concrete speckle, grime).
@@ -63,7 +64,7 @@ export const NOISE_TEX = (() => {
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true;
   t.needsUpdate = true;
-  return t;
+  return keepAlive(t);
 })();
 
 export interface ToonOpts {
@@ -156,7 +157,7 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
     };
     m.customProgramCacheKey = () => `toon|rim${rim}|d${detail ? 1 : 0}|v${volume ? 1 : 0}`;
   }
-  if (key) matCache.set(key, m);
+  if (key) matCache.set(key, keepAlive(m));
   return m;
 }
 
@@ -259,7 +260,7 @@ export function outlineMaterial(thickness = 0.022, color: THREE.ColorRepresentat
       }`,
     side: THREE.BackSide,
   });
-  outlineMats.set(key, m);
+  outlineMats.set(key, keepAlive(m));
   return m;
 }
 

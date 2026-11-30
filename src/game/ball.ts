@@ -163,8 +163,30 @@ export class Ball {
   }
   dribbleTick = false;
 
+  /** A free ball that has ended up inside solid geometry (released from a hand pressed into a wall,
+   * or knocked into a hoop stanchion) is moved to the nearest open air instead of sitting unreachable. */
+  private unstick(world: World) {
+    const p = this.pos;
+    const inWorld = p.x >= world.minX && p.x <= world.maxX && p.z >= world.minZ && p.z <= world.maxZ;
+    if (inWorld && world.groundAt(p.x, p.z) <= p.y - BALL.radius * 0.5) return;
+    for (const r of [0.4, 0.8, 1.3, 2, 3, 4.5]) {
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
+        if (x < world.minX + 0.3 || x > world.maxX - 0.3 || z < world.minZ + 0.3 || z > world.maxZ - 0.3) continue;
+        const g = world.groundAt(x, z);
+        if (g <= Math.max(p.y, 0.5)) {
+          p.set(x, Math.max(p.y, g + BALL.radius), z);
+          this.vel.set(Math.cos(a) * 1.5, Math.max(0, this.vel.y), Math.sin(a) * 1.5);
+          return;
+        }
+      }
+    }
+  }
+
   private step(h: number, world: World, hoops: Hoop[], ev: BallEvents) {
     const p = this.pos, v = this.vel;
+    this.unstick(world);
     this.prev.copy(p);
     v.y -= PHYS.ballGravity * h;
     p.addScaledVector(v, h);
