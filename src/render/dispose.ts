@@ -20,6 +20,7 @@ function disposeMaterial(m: THREE.Material) {
 /** Dispose every geometry, material and texture under `root` that isn't kept alive. */
 export function disposeTree(root: THREE.Object3D) {
   root.traverse((o) => {
+    for (const d of (o.userData.disposables as { dispose(): void }[] | undefined) ?? []) d.dispose();
     const m = o as THREE.Mesh;
     if (m.geometry && !keep.has(m.geometry)) m.geometry.dispose();
     const mat = m.material as THREE.Material | THREE.Material[] | undefined;

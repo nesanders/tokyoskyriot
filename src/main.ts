@@ -667,4 +667,4 @@ requestAnimationFrame(frame);
 void init();
 
 // debug handle for testing in the console
-(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena, crewMenu, debugView, lineup, results, roadTripMenu, tick: step, coach, quitToMenu };
+(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena, crewMenu, debugView, lineup, get lineupModels() { return [...lineupModels.values()].flat(); }, results, roadTripMenu, tick: step, coach, quitToMenu };

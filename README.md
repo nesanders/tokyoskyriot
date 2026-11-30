@@ -178,7 +178,10 @@ To rebuild the sample pack (needs ffmpeg + numpy): `python3 tools/build_samples.
 Rendering: cel shading with inverted-hull outlines on characters plus a post pass with depth-based ink
 edges on the whole scene, bloom on the neon, a colour grade and FXAA (which also smooths the ink lines). Environment
 materials add world-space grime and contact shading at the foot of walls and ramps from one shared noise texture;
-characters get a cool shade on downward faces. Floodlight and headlight beams fade along their length and toward
+characters get a cool shade on downward faces. Characters also have secondary motion (ponytails, twintails,
+headband ribbons, scarves, the Foxes' tails and coat flaps, aprons and the Kites' back-kites swing on springs driven
+by the skater's motion and gravity) and expressive faces that blink and change with play: effort when shooting,
+dunking, blocking or boosting, joy when celebrating, a squeezed-shut wince on a bail or knockdown. Floodlight and headlight beams fade along their length and toward
 their edges, blob shadows are feathered, and landings, dunks and QUAKE kick up dust puffs and ground shockwaves. The chase camera stays 4 m inside the
 arena's outer edge, and scenery that comes within ~2 m of the lens or sits between the camera and the player
 dissolves (an ordered dither, so no transparency sorting); floors and the skaters never do. Performance target is integrated

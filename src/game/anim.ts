@@ -138,6 +138,8 @@ export class Animator {
 
   private kick(j: Joint, axis: number, v: number) { this.rot[j][axis].v += v; }
   private since(e: AnimEvent) { return this.ev.get(e) ?? 99; }
+  /** seconds since an event fired (99 if never) */
+  sinceEvent(e: AnimEvent) { return this.since(e); }
 
   private set(j: Joint, x: number, y: number, z: number) { const t = this.tgt[j]; t[0] = x; t[1] = y; t[2] = z; }
   private add(j: Joint, x: number, y: number, z: number) { const t = this.tgt[j]; t[0] += x; t[1] += y; t[2] += z; }
@@ -228,6 +230,15 @@ export class Animator {
       this.set('armR', 0.1 + b * 0.1, 0, -0.22 - b * 0.08);
       this.set('foreL', -0.55 - b * 0.2, 0, 0);
       this.set('foreR', -0.55 - b * 0.2, 0, 0);
+      // breathing, and every so often a glance around or a neck roll
+      const t = this.t + this.idleSeed;
+      const breath = Math.sin(t * 1.7);
+      this.add('torso', breath * 0.025, 0, 0);
+      this.add('armL', 0, 0, breath * 0.03); this.add('armR', 0, 0, -breath * 0.03);
+      const glance = Math.sin(t * 0.37) * Math.sin(t * 0.23 + 1.3);
+      this.add('head', 0, smoothstep(0.25, 0.6, Math.abs(glance)) * Math.sign(glance) * 0.75, 0);
+      const roll = smoothstep(0.82, 0.97, Math.sin(t * 0.19 + 2));
+      if (roll > 0) this.add('head', Math.sin(t * 3) * 0.2 * roll, 0, Math.cos(t * 3) * 0.25 * roll);
       return;
     }
 
@@ -269,8 +280,11 @@ export class Animator {
       this.set('foreR', -0.45 - pL * 0.8 * k, 0, 0);
     }
 
-    // lean into turns; inside leg bends more
+    // lean into turns and look where you're going; inside leg bends more
     this.add('body', 0, 0, -a.lean * 0.5);
+    this.add('head', 0, a.lean * 0.35, a.lean * 0.12);
+    // the head rides out the stroke a little (stays steadier than the shoulders)
+    this.add('head', -Math.abs(s) * 0.05 * A, -(pL - pR) * 0.2 * A, 0);
     if (a.lean > 0) this.add('shinL', a.lean * 0.4, 0, 0); else this.add('shinR', -a.lean * 0.4, 0, 0);
     this.add('torso', 0, 0, -a.lean * 0.15);
   }
