@@ -4,6 +4,9 @@ import type { World } from '../world/collision';
 import type { Skater } from './skater';
 
 /** Third-person chase camera with auto-follow, manual orbit and arena collision. */
+/** the camera keeps this far inside the arena's outer edge, clear of the perimeter fences */
+const EDGE = 4;
+
 export class ChaseCamera {
   readonly cam: THREE.PerspectiveCamera;
   yaw = 0;
@@ -67,7 +70,9 @@ export class ChaseCamera {
       const x = this.look.x + (px - this.look.x) * t;
       const y = this.look.y + (py - this.look.y) * t;
       const z = this.look.z + (pz - this.look.z) * t;
-      if (world.groundAt(x, z) > y - 0.35) {
+      // solid ground/walls, or the arena's perimeter strip (fences, truss and decor live there)
+      const edge = x < world.minX + EDGE || x > world.maxX - EDGE || z < world.minZ + EDGE || z > world.maxZ - EDGE;
+      if (edge || world.groundAt(x, z) > y - 0.35) {
         const tt = Math.max(0.25, (i - 1) / steps);
         px = this.look.x + (px - this.look.x) * tt;
         py = this.look.y + (py - this.look.y) * tt + 0.3;
@@ -75,6 +80,8 @@ export class ChaseCamera {
         break;
       }
     }
+    px = clamp(px, world.minX + EDGE, world.maxX - EDGE);
+    pz = clamp(pz, world.minZ + EDGE, world.maxZ - EDGE);
     py = Math.max(py, world.groundAt(px, pz) + 0.5);
     if (this.pos.lengthSq() === 0) this.pos.set(px, py, pz);
     this.pos.set(damp(this.pos.x, px, 18, dt), damp(this.pos.y, py, 10, dt), damp(this.pos.z, pz, 18, dt));

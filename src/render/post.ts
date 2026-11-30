@@ -105,6 +105,7 @@ export class Post {
             float sil = max(max(d0 - dl, d0 - dr), max(d0 - du, d0 - dd)) / max(d0, 0.5);
             float e = smoothstep(0.035, 0.07, lap) * 0.85 + smoothstep(0.05, 0.12, sil);
             e *= 1.0 - smoothstep(180.0, 420.0, d0); // fade lines into the haze
+            e *= smoothstep(1.9, 3.0, d0); // no lines on geometry dissolving right in front of the lens
             col = mix(col, vec3(0.078, 0.031, 0.169), clamp(e, 0.0, 0.92));
             if (uDebug > 0.5) { gl_FragColor = vec4(vec3(e, fract(d0 * 0.05), lap * 10.0), 1.0); return; }
           }

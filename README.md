@@ -171,7 +171,9 @@ Rendering: cel shading with inverted-hull outlines on characters plus a post pas
 edges on the whole scene, bloom on the neon, a colour grade and FXAA (which also smooths the ink lines). Environment
 materials add world-space grime and contact shading at the foot of walls and ramps from one shared noise texture;
 characters get a cool shade on downward faces. Floodlight and headlight beams fade along their length and toward
-their edges, blob shadows are feathered, and landings, dunks and QUAKE kick up dust puffs and ground shockwaves. Performance target is integrated
+their edges, blob shadows are feathered, and landings, dunks and QUAKE kick up dust puffs and ground shockwaves. The chase camera stays 4 m inside the
+arena's outer edge, and scenery that comes within ~2 m of the lens or sits between the camera and the player
+dissolves (an ordered dither, so no transparency sorting); floors and the skaters never do. Performance target is integrated
 graphics: no shadow maps, merged static geometry and blob shadows. Settings → Graphics → AUTO scales
 the resolution and drops bloom, then all post-processing, if the frame rate can't hold. LOW turns
 the extras off entirely, and HIGH adds 4x MSAA.

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { toon, addOutline } from '../render/toon';
+import { COLORS } from '../config';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Animator, AnimInput } from './anim';
@@ -251,7 +252,7 @@ export class CharacterModel {
         const merged = mergeGeometries(plain.map((m) => bake(m, true)), false);
         if (merged) {
           const mesh = new THREE.Mesh(merged, mat);
-          addOutline(mesh, 0.018);
+          addOutline(mesh, 0.018, COLORS.ink, false); // skaters never dissolve
           j.add(mesh);
         }
       }

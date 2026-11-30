@@ -161,23 +161,88 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
 }
 
 // ---------------------------------------------------------------------------
+// Near-camera fade: environment geometry within ~2 m of the lens dissolves (ordered dither, no
+// transparency sorting) so fences, truss, neon tubes and props never fill the screen when the
+// chase camera rides close to them. Floors (up-facing) are left alone.
+// ---------------------------------------------------------------------------
+
+export const NEAR_FADE = { from: 0.8, to: 2.4 };
+/**
+ * Shared see-through uniforms: the player's chest in view space and the radius of the clear
+ * cylinder between camera and player (0 turns it off). Updated once per frame by the game.
+ */
+export const SEE_THROUGH = { uSeeP: { value: new THREE.Vector3() }, uSeeR: { value: 0 } };
+const NF_DECL = 'varying vec3 vNearPos; varying float vNearUp;';
+const NF_VERT = `vNearPos = mvPosition.xyz; vNearUp = normalize(mat3(modelMatrix) * normal).y;`;
+const NF_FRAG = /* glsl */ `
+  uniform vec3 uSeeP; uniform float uSeeR;
+  float nfBayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
+  float nfBayer4(vec2 a) { return nfBayer2(0.5 * a) * 0.25 + nfBayer2(a); }
+  // 1 = solid, 0 = gone: close to the lens, or inside the cylinder between camera and player
+  float nfVisible(vec3 q) {
+    float v = smoothstep(${NEAR_FADE.from.toFixed(2)}, ${NEAR_FADE.to.toFixed(2)}, -q.z);
+    if (uSeeR > 0.0 && -q.z < -uSeeP.z - 0.7) {
+      float t = clamp(dot(q, uSeeP) / dot(uSeeP, uSeeP), 0.0, 1.0);
+      float d = length(q - uSeeP * t);
+      v = min(v, smoothstep(uSeeR * 0.55, uSeeR, d));
+    }
+    return v;
+  }`;
+const NF_TEST = `{
+  float nf = nfVisible(vNearPos);
+  if (vNearUp < 0.7 && nf < 0.999 && nf <= nfBayer4(gl_FragCoord.xy)) discard;
+}`;
+
+/** Patch a built-in material (basic/toon/lambert/standard) with the near-camera fade. Idempotent. */
+export function addNearFade(m: THREE.Material) {
+  if (m.userData.nearFade) return;
+  if (!(m instanceof THREE.MeshBasicMaterial || m instanceof THREE.MeshToonMaterial || m instanceof THREE.MeshLambertMaterial || m instanceof THREE.MeshStandardMaterial)) return;
+  m.userData.nearFade = true;
+  const prev = m.onBeforeCompile;
+  const prevKey = m.customProgramCacheKey.bind(m);
+  m.onBeforeCompile = (shader, renderer) => {
+    prev.call(m, shader, renderer);
+    Object.assign(shader.uniforms, SEE_THROUGH);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${NF_DECL}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>\n${NF_VERT}`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${NF_DECL}\n${NF_FRAG}`)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${NF_TEST}`);
+  };
+  m.customProgramCacheKey = () => `${prevKey()}|nf`;
+  m.needsUpdate = true;
+}
+
+/** Apply the near-camera fade to every mesh material under `root` (an arena). */
+export function nearFadeTree(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const mm = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+    if (!mm || !(o as THREE.Mesh).isMesh) return;
+    for (const m of Array.isArray(mm) ? mm : [mm]) addNearFade(m);
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Inverted hull outlines
 // ---------------------------------------------------------------------------
 
 const outlineMats = new Map<string, THREE.ShaderMaterial>();
 
-export function outlineMaterial(thickness = 0.022, color: THREE.ColorRepresentation = COLORS.ink): THREE.ShaderMaterial {
-  const key = `${thickness}|${color}`;
+export function outlineMaterial(thickness = 0.022, color: THREE.ColorRepresentation = COLORS.ink, fade = true): THREE.ShaderMaterial {
+  const key = `${thickness}|${color}|${fade ? 1 : 0}`;
   let m = outlineMats.get(key);
   if (m) return m;
   m = new THREE.ShaderMaterial({
-    uniforms: { uThick: { value: thickness }, uColor: { value: new THREE.Color(color) } },
+    uniforms: { uThick: { value: thickness }, uColor: { value: new THREE.Color(color) }, ...SEE_THROUGH },
     vertexShader: /* glsl */ `
       uniform float uThick;
+      varying vec3 vNearPos;
       #include <common>
       #include <skinning_pars_vertex>
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNearPos = mv.xyz;
         vec3 n = normalize(normalMatrix * normal);
         // grow slightly with distance so far characters still read as inked
         float k = uThick * (1.0 + clamp(-mv.z * 0.035, 0.0, 2.5));
@@ -186,7 +251,12 @@ export function outlineMaterial(thickness = 0.022, color: THREE.ColorRepresentat
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uColor;
-      void main() { gl_FragColor = vec4(uColor, 1.0); }`,
+      varying vec3 vNearPos;
+      ${NF_FRAG}
+      void main() {
+        ${fade ? 'float nf = nfVisible(vNearPos); if (nf < 0.999 && nf <= nfBayer4(gl_FragCoord.xy)) discard;' : ''}
+        gl_FragColor = vec4(uColor, 1.0);
+      }`,
     side: THREE.BackSide,
   });
   outlineMats.set(key, m);
@@ -209,8 +279,8 @@ export function hullGeometry(src: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 /** Adds an ink outline child to the mesh. */
-export function addOutline(mesh: THREE.Mesh, thickness = 0.022, color: THREE.ColorRepresentation = COLORS.ink): THREE.Mesh {
-  const hull = new THREE.Mesh(hullGeometry(mesh.geometry), outlineMaterial(thickness, color));
+export function addOutline(mesh: THREE.Mesh, thickness = 0.022, color: THREE.ColorRepresentation = COLORS.ink, fade = true): THREE.Mesh {
+  const hull = new THREE.Mesh(hullGeometry(mesh.geometry), outlineMaterial(thickness, color, fade));
   hull.name = 'outline';
   hull.renderOrder = -1;
   hull.frustumCulled = mesh.frustumCulled;

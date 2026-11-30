@@ -11,6 +11,7 @@ import { AIBrain } from './ai';
 import { ChaseCamera } from './camera';
 import type { GameCtx } from './types';
 import { Particles, Overlay, Trail, Puffs, Shockwaves } from '../render/fx';
+import { SEE_THROUGH } from '../render/toon';
 import type { HUD } from '../ui/hud';
 import type { AudioEngine } from '../audio/engine';
 import type { Sequencer, VoxCalls } from '../audio/sequencer';
@@ -124,6 +125,7 @@ export class Game implements GameCtx {
   }
 
   dispose() {
+    SEE_THROUGH.uSeeR.value = 0;
     this.arena.ambientInteractives = true;
     const sc = this.o.scene;
     for (const s of this.skaters) sc.remove(s.model.root, s.shadow);
@@ -745,6 +747,11 @@ export class Game implements GameCtx {
 
   /** visual sync, once per rendered frame */
   sync(dt: number) {
+    // keep the player visible: scenery between the camera and the player's chest dissolves
+    const cam = this.camera.cam;
+    cam.updateMatrixWorld();
+    SEE_THROUGH.uSeeP.value.set(this.human.pos.x, this.human.pos.y + 1.0, this.human.pos.z).applyMatrix4(cam.matrixWorldInverse);
+    SEE_THROUGH.uSeeR.value = 1.35;
     for (const s of this.skaters) {
       s.syncVisual(dt, this);
       // neon skate trail: strong when boosting / grinding, faint at speed

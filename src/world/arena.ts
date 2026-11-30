@@ -47,7 +47,7 @@ export function buildRooftopArena(): Arena {
   const capMat = toon('#2a1a6e', { bands: 2 });
   const steel = toon('#d8f6ff', { rim: 0.5, bands: 2 });
   const postMat = toon('#ff2e88', { bands: 2 });
-  const fenceMat = new THREE.MeshBasicMaterial({ map: fenceTexture(), transparent: true, alphaTest: 0.4, side: THREE.DoubleSide });
+  const fenceMat = new THREE.MeshBasicMaterial({ map: fenceTexture(), color: 0xb4bce0, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }); // unlit: dimmed so the mesh doesn't glare
 
   // ---- quarter pipes
   const R = 4.8, H = 3.6;

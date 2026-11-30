@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { nearFadeTree } from '../render/toon';
 import { COLORS } from '../config';
 import type { Arena } from './kit';
 import { buildRooftopArena } from './arena';
@@ -31,7 +32,12 @@ export function getArena(id: string): Arena {
     cachePair = pair;
   }
   let a = cache.get(id);
-  if (!a) { a = (ARENAS.find((x) => x.id === id) ?? ARENAS[0]).build(); cache.set(id, a); }
+  if (!a) {
+    a = (ARENAS.find((x) => x.id === id) ?? ARENAS[0]).build();
+    // fences, truss, tubes and props dissolve when the chase camera gets right up against them
+    nearFadeTree(a.group);
+    cache.set(id, a);
+  }
   return a;
 }
 export const arenaKey = (id: string) => `${id}|${COLORS.teamA.short}|${COLORS.teamB.short}`;
