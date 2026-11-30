@@ -112,6 +112,8 @@ export class Skater {
   private prevYaw = 0;
   boosting = false;
   wantBall = 0;
+  /** BALL button near an opposing carrier: defensive stance on this skater (set each step by the game) */
+  guard: Skater | null = null;
   // blocking: SHOOT without the ball leaps with both hands up
   blockT = 0;
   blockCd = 0;
@@ -281,7 +283,15 @@ export class Skater {
       this.airTime = 0;
       const steep = this.normal.y < 0.82;
       const hs = hLen(this.vel);
-      if (!steep) {
+      if (!steep && this.guard) {
+        // defensive stance: shuffle in any direction at the carrier's pace, never past them
+        const g = this.guard;
+        const cap = Math.min(PHYS.maxSpeed * st.speed, hLen(g.vel) + 3.5);
+        this.boosting = false;
+        this.vel.x = damp(this.vel.x, mx * cap, 7, dt);
+        this.vel.z = damp(this.vel.z, mz * cap, 7, dt);
+        this.vel.y = -(this.normal.x * this.vel.x + this.normal.z * this.vel.z) / this.normal.y;
+      } else if (!steep) {
         const maxS = (this.boosting ? PHYS.boostSpeed : PHYS.maxSpeed * Math.max(0.35, mag)) * st.speed * (this.perk === 'slipstream' ? 1.05 : 1) * (this.hasBall(ctx) ? 0.94 : 1) * (this.turboT > 0 ? 1.15 : 1);
         let speed = hs;
         let yaw = hs > 0.6 ? Math.atan2(this.vel.x, this.vel.z) : this.facing;
@@ -312,7 +322,8 @@ export class Skater {
         this.vel.z += mz * 6 * dt;
       }
       const hsNow = hLen(this.vel);
-      if (hsNow > 1) this.facing = dampAngle(this.facing, Math.atan2(this.vel.x, this.vel.z), 18, dt);
+      if (this.guard) this.facing = dampAngle(this.facing, Math.atan2(this.guard.pos.x - this.pos.x, this.guard.pos.z - this.pos.z), 12, dt);
+      else if (hsNow > 1) this.facing = dampAngle(this.facing, Math.atan2(this.vel.x, this.vel.z), 18, dt);
       else if (mag > 0.2) this.facing = dampAngle(this.facing, Math.atan2(mx, mz), 10, dt);
     } else {
       this.coyote -= dt;
@@ -982,6 +993,7 @@ export class Skater {
     a.hasBall = this.hasBall(ctx);
     a.spinning = Math.abs(this.spinTarget - this.spin) > 0.3;
     a.vert = this.vertAir;
+    a.guard = !!this.guard && this.state === 'skate';
     a.grab = this.grab;
     a.grindStyle = this.grindStyle;
     a.grindSide = this.grindSide;

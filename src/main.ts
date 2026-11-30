@@ -413,7 +413,7 @@ function mainMenu() {
 }
 
 // QWERTY diagram for the selected layout: keys under the left hand in cyan, right hand in pink
-const ACT_LABEL: Record<string, string> = { jump: 'JUMP', shoot: 'SHOOT', pass: 'PASS', steal: 'STEAL', boost: 'BOOST', trick: 'TRICK', camReset: 'CAM', camLeft: 'CAM ◀', camRight: 'CAM ▶', pause: 'PAUSE' };
+const ACT_LABEL: Record<string, string> = { jump: 'JUMP', shoot: 'SHOOT', pass: 'PASS', steal: 'STEAL', boost: 'BOOST', trick: 'TRICK', camReset: 'CAM', camLeft: 'CAM ◀', camRight: 'CAM ▶', pause: 'PAUSE', track: 'BALL' };
 const KB_ROWS: [string, string][][] = [
   'QWERTYUIOP'.split('').map((c) => [c, 'Key' + c]),
   [...'ASDFGHJKL'.split('').map((c): [string, string] => [c, 'Key' + c]), [';', 'Semicolon'], ["'", 'Quote']],
@@ -453,13 +453,14 @@ function controlsHtml(L: KeyLayout) {
 <tr><td><b>Block</b> (shoot button without the ball)</td><td>${k('shoot', L.mouse ? 'left click' : '')}</td><td>X</td><td>BLOCK</td></tr>
 <tr><td>Pass (aim with stick) · Call for ball</td><td>${k('pass', L.mouse ? 'right click' : '')}</td><td>B</td><td>PASS</td></tr>
 <tr><td>Steal · Swipe</td><td>${k('steal')}</td><td>Y</td><td>STEAL</td></tr>
+<tr><td><b>Ball</b> (hold): camera on the ball, skate to a loose ball; near an opponent with it, <b>defensive stance</b></td><td>${k('track', L.mouse ? 'mouse side button' : '')}</td><td>RB</td><td>BALL</td></tr>
 <tr><td>Boost (ram the carrier to body check)</td><td>${k('boost')}</td><td>LT / RT</td><td>BOOST</td></tr>
-<tr><td>Air trick (spin)</td><td>${k('trick')}</td><td>LB / RB</td><td>TRICK</td></tr>
+<tr><td>Air trick (spin)</td><td>${k('trick')}</td><td>LB</td><td>TRICK</td></tr>
 <tr><td>Pause</td><td>${k('pause', 'ESC')}</td><td>Start</td><td>II</td></tr>
 </table>
 <div class="tips">
 <b>Score:</b> hold SHOOT and release on the line. Near the rim, SHOOT dunks. Fly at the rim and a teammate lobs an <b>ALLEY-OOP</b> (3 pts).<br/>
-<b>Defend:</b> SHOOT without the ball <b>blocks</b>; time it to the release. STEAL swipes; BOOST into the carrier body-checks.<br/>
+<b>Defend:</b> hold <b>BALL</b> to chase the ball; near the carrier you drop into a <b>defensive stance</b>, squared up between them and your rim (stronger contests, better steals). SHOOT without the ball <b>blocks</b>; time it to the release. STEAL swipes; BOOST into the carrier body-checks.<br/>
 <b>Style:</b> grind rails, ride walls, spin in the air. Combos refill <b>BOOST</b> and charge <b>FUNK</b>; a full FUNK makes your next shot a guaranteed +1. Land straight or you bail.<br/>
 <b>On court:</b> launch pads and boost rings, two power-ups (<b>TURBO</b> endless boost, <b>QUAKE</b> knocks rivals back), and one hazard or gimmick per court.<br/>
 <b>Crews:</b> six crews, each with a uniform, stat leanings and a <b>signature perk</b>. All are equally strong overall.<br/>

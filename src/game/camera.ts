@@ -19,6 +19,8 @@ export class ChaseCamera {
   private shakeAmp = 0;
   fovKick = 0;
   focus: THREE.Vector3 | null = null; // optional secondary point to frame (e.g. hoop during dunks)
+  /** BALL button: swing round to look past the skater at this point (cleared each frame by the game) */
+  target: THREE.Vector3 | null = null;
 
   constructor(aspect: number) {
     this.cam = new THREE.PerspectiveCamera(62, aspect, 0.1, 1500);
@@ -40,6 +42,12 @@ export class ChaseCamera {
     if (reset) { this.yaw = s.facing; this.manualT = 99; }
 
     const hs = hLen(s.vel);
+    if (this.target && this.manualT > 0.25) {
+      // track: put the target straight ahead, beyond the skater
+      const tx = this.target.x - s.pos.x, tz = this.target.z - s.pos.z;
+      if (tx * tx + tz * tz > 0.5) this.yaw = dampAngle(this.yaw, Math.atan2(tx, tz), 7, dt);
+      this.pitch = damp(this.pitch, 0.22, 3, dt);
+    } else
     // auto-follow behind the direction of travel after a short delay without manual input
     if (this.manualT > 0.9) {
       let heading = hs > 1.5 ? Math.atan2(s.vel.x, s.vel.z) : this.yaw;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BALL, COLORS, HOOP, MATCH, PHYS } from '../config';
 import { clamp, hDist, hLen, pick, rand } from '../core/math';
-import type { Input } from '../core/input';
+import type { Input, Frame } from '../core/input';
 import type { Arena } from '../world/arena';
 import type { World } from '../world/collision';
 import type { Hoop } from '../world/hoop';
@@ -127,6 +127,34 @@ export class Game implements GameCtx {
     this.arena.ambientInteractives = false;
     this.setupReplay();
     this.reset();
+  }
+
+  // ---------------------------------------------------------------------------
+  // BALL button: camera onto the ball; chase a loose ball; guard an opposing carrier
+  private trackPt = new THREE.Vector3();
+  private trackBall(h: Skater, f: Frame) {
+    const ball = this.ball, own = ball.owner, it = h.intent;
+    if (own === h) { this.camera.target = this.trackPt.copy(this.attackHoop(h.team).rim); return; } // look at the rim you're attacking
+    this.camera.target = this.trackPt.copy(ball.pos);
+    if (own && own.team === h.team) return; // a teammate has it: camera only
+    const goal = tmp;
+    if (own) {
+      // the guarding spot: between the carrier and our rim, a little ahead of where they're going
+      const rim = this.defendHoop(h.team).rim;
+      tmp2.set(rim.x - own.pos.x, 0, rim.z - own.pos.z).normalize();
+      goal.copy(own.pos).addScaledVector(tmp2, 1.4).addScaledVector(own.vel, 0.2);
+      if (hDist(h.pos, own.pos) < 3.5 && h.state === 'skate' && h.grounded && own.state !== 'dunk') h.guard = own;
+    } else {
+      // where the loose ball will be in a moment
+      goal.copy(ball.pos).addScaledVector(ball.vel, 0.35);
+    }
+    const dx = goal.x - h.pos.x, dz = goal.z - h.pos.z, d = Math.hypot(dx, dz);
+    if (d < 1e-3) { it.moveX = it.moveZ = 0; return; }
+    const mag = clamp(d / (h.guard ? 1.2 : 0.8), 0, 1);
+    let ax = (dx / d) * mag, az = (dz / d) * mag;
+    // the stick still has a say: blend it in
+    if (Math.hypot(f.moveX, f.moveY) > 0.3) { ax = (ax + it.moveX) * 0.5; az = (az + it.moveZ) * 0.5; }
+    it.moveX = ax; it.moveZ = az;
   }
 
   // ---------------------------------------------------------------------------
@@ -313,7 +341,7 @@ export class Game implements GameCtx {
     for (const o of this.skaters) {
       if (o.team === s.team) continue;
       const od = hDist(o.pos, s.pos);
-      const c = clamp((2.4 - od) / 2.4, 0, 1) * (o.blocking ? 1.6 : o.airborne ? 1.3 : 1);
+      const c = clamp((2.4 - od) / 2.4, 0, 1) * (o.blocking ? 1.6 : o.airborne ? 1.3 : 1) * (o.guard === s ? 1.25 : 1);
       contest = Math.max(contest, c);
     }
     const st = s.def.stats;
@@ -459,6 +487,7 @@ export class Game implements GameCtx {
       if (d > BALL.stealRange * (s.perk === 'lockdown' ? 1.3 : 1) || Math.abs(c.pos.y - s.pos.y) > 1.6) return;
       let p = 0.34 * s.def.stats.defense / c.def.stats.handling;
       if (s.perk === 'lockdown') p += 0.1;
+      if (s.guard === c) p += 0.08; // squared up in a defensive stance
       if (c.perk === 'lockdown') p *= 0.8;
       if (c.shooting) p += 0.22;
       if (c.state === 'grind' || c.state === 'dunk') p *= 0.4;
@@ -821,6 +850,9 @@ export class Game implements GameCtx {
     it.trickPressed = f.pressed.trick;
     it.passTarget = null;
     if (this.autopilot) it.jump = false;
+    for (const s of this.skaters) s.guard = null;
+    this.camera.target = null;
+    if (f.down.track && !this.autopilot && this.state !== 'intro') this.trackBall(h, f);
 
     // --- AI
     this.markT -= dt;
@@ -920,6 +952,8 @@ export class Game implements GameCtx {
     if (ow) {
       const g = this.world.groundAt(ow.pos.x, ow.pos.z);
       this.carrierRing.position.set(ow.pos.x, g + 0.04, ow.pos.z);
+      // pulse while the player is guarding this carrier
+      this.carrierRing.scale.setScalar(this.human.guard === ow ? 1.15 + Math.sin(this.time * 9) * 0.12 : 1);
       (this.carrierRing.material as THREE.MeshBasicMaterial).color.setHex(ow.team === 0 ? COLORS.teamA.main : COLORS.teamB.main);
     }
     // HUD

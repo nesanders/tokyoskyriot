@@ -34,7 +34,7 @@ export class TouchControls {
 
     const btns: [Action, string, string][] = [
       ['jump', 'JUMP', 'b-jump'], ['shoot', 'SHOOT', 'b-shoot'], ['pass', 'PASS', 'b-pass'],
-      ['steal', 'STEAL', 'b-steal'], ['boost', 'BOOST', 'b-boost'], ['trick', 'TRICK', 'b-trick'], ['pause', 'II', 'b-pause'],
+      ['steal', 'STEAL', 'b-steal'], ['boost', 'BOOST', 'b-boost'], ['trick', 'TRICK', 'b-trick'], ['track', 'BALL', 'b-track'], ['pause', 'II', 'b-pause'],
     ];
     for (const [a, label, cls] of btns) {
       const b = document.createElement('div');

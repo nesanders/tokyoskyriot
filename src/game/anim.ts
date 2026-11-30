@@ -31,6 +31,8 @@ export interface AnimInput {
   hasBall: boolean;
   spinning: boolean;
   vert: boolean;
+  /** defensive stance (BALL button near an opposing carrier) */
+  guard?: boolean;
   grab: Grab;
   grindStyle: GrindStyle;
   grindSide: number;
@@ -206,6 +208,21 @@ export class Animator {
 
   // -------------------------------------------------------------------------
   private locomotion(dt: number, a: AnimInput, speedK: number, beat: number, beatPh: number) {
+    if (a.guard) {
+      // defensive stance: hips low, feet wide, chest up, arms out and active, a little shuffle
+      const sh = Math.sin(this.t * 9) * clamp(a.speed / 4, 0, 1);
+      this.hipT[1] = -0.4 + Math.abs(sh) * 0.03;
+      this.hipT[0] = sh * 0.04;
+      this.set('legL', -0.7, 0.2, 0.5 + sh * 0.08); this.set('legR', -0.7, -0.2, -0.5 + sh * 0.08);
+      this.set('shinL', 1.3, 0, 0); this.set('shinR', 1.3, 0, 0);
+      this.set('torso', 0.38, 0, -sh * 0.05);
+      const wave = Math.sin(this.t * 3.1 + this.idleSeed) * 0.25;
+      this.set('armL', -0.9 + wave, 0, 1.15); this.set('armR', -0.9 - wave, 0, -1.15);
+      this.set('foreL', -0.45, 0, 0); this.set('foreR', -0.45, 0, 0);
+      this.set('handL', -0.3, 0, 0); this.set('handR', -0.3, 0, 0);
+      this.add('head', -0.2, 0, 0);
+      return;
+    }
     const stroking = a.push * clamp(a.speed / 3, 0, 1);
     this.stroke += (stroking - this.stroke) * Math.min(1, dt * 5);
     const A = this.stroke * (a.boost ? 1.15 : 1);

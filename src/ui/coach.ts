@@ -14,11 +14,11 @@ const TIPS: Tip[] = [
   { id: 'shoot', when: (g) => g.ball.owner === g.human,
     text: { keyboard: (L) => `Hold ${K(L, 'shoot')}${L.mouse ? ' (or click)' : ''}, release on the line to shoot · near the rim it dunks`, gamepad: 'Hold X, release on the line to shoot · near the rim it dunks', touch: 'Hold SHOOT, release on the line · near the rim it dunks' } },
   { id: 'defend', when: (g) => !!g.ball.owner && g.ball.owner.team !== g.human.team && g.state === 'play',
-    text: { keyboard: (L) => `No ball? ${K(L, 'shoot')}${L.mouse ? ' (or click)' : ''} BLOCKS · ${K(L, 'steal')} steals`, gamepad: 'No ball? X BLOCKS · Y steals', touch: 'No ball? BLOCK swats shots · STEAL swipes' } },
+    text: { keyboard: (L) => `Hold ${K(L, 'track')} to chase the ball and guard the carrier · ${K(L, 'shoot')}${L.mouse ? ' (or click)' : ''} BLOCKS · ${K(L, 'steal')} steals`, gamepad: 'Hold RB to chase the ball and guard the carrier · X BLOCKS · Y steals', touch: 'Hold BALL to chase and guard · BLOCK swats shots · STEAL swipes' } },
   { id: 'pass', when: (g) => g.ball.owner === g.human && g.time > 20,
     text: { keyboard: (L) => `${K(L, 'pass')}${L.mouse ? ' (or right-click)' : ''} passes · fly at the rim and a teammate lobs an alley-oop`, gamepad: 'B passes · fly at the rim and a teammate lobs an alley-oop', touch: 'PASS · fly at the rim and a teammate lobs an alley-oop' } },
   { id: 'air', when: (g) => g.human.state === 'air' && g.human.airTime > 0.4,
-    text: { keyboard: (L) => `${K(L, 'trick')} spins in the air · land straight or you bail`, gamepad: 'LB / RB spins in the air · land straight or you bail', touch: 'TRICK spins in the air · land straight or you bail' } },
+    text: { keyboard: (L) => `${K(L, 'trick')} spins in the air · land straight or you bail`, gamepad: 'LB spins in the air · land straight or you bail', touch: 'TRICK spins in the air · land straight or you bail' } },
   { id: 'style', when: (g) => g.human.state === 'grind' || g.human.state === 'wall',
     text: { keyboard: 'Grinds, wall rides and spins fill BOOST and FUNK', gamepad: 'Grinds, wall rides and spins fill BOOST and FUNK', touch: 'Grinds, wall rides and spins fill BOOST and FUNK' } },
 ];

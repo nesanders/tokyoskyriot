@@ -53,7 +53,8 @@ work in menus.
 | Pass / call for the ball | K | Right click / C | X | D | B | PASS |
 | Steal | L | E | C | S | Y | STEAL |
 | Boost (ram the carrier to body-check) | Left Shift | Left Shift | Left Shift | Right Shift | LT / RT | BOOST |
-| Air trick (spin) | I | Q | A | E | LB / RB | TRICK |
+| Air trick (spin) | I | Q | A | E | LB | TRICK |
+| **Ball** (hold): camera on the ball, chase a loose ball, **defensive stance** near an opposing carrier | H | G / mouse side button | S | G | RB | BALL |
 | Camera | U / O turn, ; recentre | Mouse, R recentre | Q / E turn, W recentre | W / R turn, A recentre | Right stick | Drag right side |
 | Pause | Esc / P | Esc / P | Esc / P | Esc / P | Start | II |
 
@@ -65,6 +66,13 @@ and camera keys one row up, so nothing needs a stretch or the mouse.
 **Core loop:** skate and grind to string combos. Combos refill **BOOST** and charge **FUNK**.
 A full FUNK meter makes your next shot or dunk a guaranteed **+1 Funk Shot**. Land spins cleanly,
 because bailing drops the ball. Rails and kickers feed straight into air dunks.
+
+**Ball button:** hold it and the camera swings to the ball. A loose ball (rebound, pass, shot in flight), you skate
+to where it's going; an opponent with the ball, you skate to the spot between them and your rim, and within 3.5 m you
+drop into a **defensive stance**: low and wide, facing the carrier, shuffling to stay in front at their pace instead
+of skating past. Squared up like that, your contests on their shot count for more and your steals are a bit likelier.
+When a teammate has the ball the button only moves the camera; when you have it, the camera frames the rim you're
+attacking. The stick still steers while you hold it.
 
 **Blocking:** on defence, the shoot button launches a block leap with both hands up. Time it to the
 shooter's release to swat the shot (**REJECTED!**), meet a dunker in the air to **STUFF** it, or leap into a

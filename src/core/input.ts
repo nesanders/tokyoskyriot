@@ -1,6 +1,6 @@
 // Unified input: keyboard + mouse, gamepad and touch all feed the same action state.
 
-export type Action = 'jump' | 'shoot' | 'pass' | 'steal' | 'boost' | 'trick' | 'pause' | 'confirm' | 'back' | 'camReset';
+export type Action = 'jump' | 'shoot' | 'pass' | 'steal' | 'boost' | 'trick' | 'pause' | 'confirm' | 'back' | 'camReset' | 'track';
 
 export interface Frame {
   moveX: number; moveY: number; // -1..1, y = forward
@@ -10,7 +10,7 @@ export interface Frame {
   released: Record<Action, boolean>;
 }
 
-const ACTIONS: Action[] = ['jump', 'shoot', 'pass', 'steal', 'boost', 'trick', 'pause', 'confirm', 'back', 'camReset'];
+const ACTIONS: Action[] = ['jump', 'shoot', 'pass', 'steal', 'boost', 'trick', 'pause', 'confirm', 'back', 'camReset', 'track'];
 const blank = (): Record<Action, boolean> => Object.fromEntries(ACTIONS.map((a) => [a, false])) as Record<Action, boolean>;
 
 // ---------------------------------------------------------------------------
@@ -31,39 +31,39 @@ export interface KeyLayout {
 export const LAYOUTS: KeyLayout[] = [
   {
     id: 'twohand', name: 'TWO-HAND', mouse: false,
-    blurb: 'Both hands on the keys. Left: WASD skate, Space jump, Shift boost. Right: J shoot / block, K pass, L steal, I trick, U / O turn the camera, ; recentre.',
+    blurb: 'Both hands on the keys. Left: WASD skate, Space jump, Shift boost. Right: J shoot / block, K pass, L steal, I trick, H ball (chase / guard), U / O turn the camera, ; recentre.',
     move: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
     keys: {
       Space: ['jump', 'confirm'], ShiftLeft: ['boost'],
       KeyJ: ['shoot'], KeyK: ['pass'], KeyL: ['steal'], KeyI: ['trick'],
-      KeyU: ['camLeft'], KeyO: ['camRight'], Semicolon: ['camReset'], KeyP: ['pause'],
+      KeyH: ['track'], KeyU: ['camLeft'], KeyO: ['camRight'], Semicolon: ['camReset'], KeyP: ['pause'],
     },
   },
   {
     id: 'mouse', name: 'KEYS + MOUSE', mouse: true,
-    blurb: 'Left hand on WASD, right hand on the mouse. Space jump, Shift boost, Q trick, E steal, R recentre; mouse looks, left click shoots / blocks, right click passes.',
+    blurb: 'Left hand on WASD, right hand on the mouse. Space jump, Shift boost, Q trick, E steal, G ball (chase / guard), R recentre; mouse looks, left click shoots / blocks, right click passes, a side button also chases the ball.',
     move: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
     keys: {
       Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyQ: ['trick'], KeyE: ['steal'], KeyR: ['camReset'],
-      KeyF: ['shoot'], KeyC: ['pass'], KeyP: ['pause'],
+      KeyF: ['shoot'], KeyC: ['pass'], KeyG: ['track'], KeyP: ['pause'],
     },
   },
   {
     id: 'arrows', name: 'ARROWS', mouse: false,
-    blurb: 'Classic arcade. Right hand on the arrow keys; left hand: Z shoot / block, X pass, C steal, A trick, Space jump, Shift boost, Q / E turn the camera, W recentre.',
+    blurb: 'Classic arcade. Right hand on the arrow keys; left hand: Z shoot / block, X pass, C steal, A trick, S ball (chase / guard), Space jump, Shift boost, Q / E turn the camera, W recentre.',
     move: { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'] },
     keys: {
-      KeyZ: ['shoot'], KeyX: ['pass'], KeyC: ['steal'], KeyA: ['trick'], Space: ['jump', 'confirm'], ShiftLeft: ['boost'],
+      KeyZ: ['shoot'], KeyX: ['pass'], KeyC: ['steal'], KeyA: ['trick'], KeyS: ['track'], Space: ['jump', 'confirm'], ShiftLeft: ['boost'],
       KeyQ: ['camLeft'], KeyE: ['camRight'], KeyW: ['camReset'], KeyP: ['pause'],
     },
   },
   {
     id: 'lefty', name: 'LEFTY', mouse: false,
-    blurb: 'Mirrored two-hand. Right hand: IJKL skate, right Shift boost, Enter or Space jump. Left: F shoot / block, D pass, S steal, E trick, W / R turn the camera, A recentre.',
+    blurb: 'Mirrored two-hand. Right hand: IJKL skate, right Shift boost, Enter or Space jump. Left: F shoot / block, D pass, S steal, E trick, G ball (chase / guard), W / R turn the camera, A recentre.',
     move: { up: ['KeyI'], down: ['KeyK'], left: ['KeyJ'], right: ['KeyL'] },
     keys: {
       Space: ['jump', 'confirm'], ShiftRight: ['boost'], Quote: ['jump'],
-      KeyF: ['shoot'], KeyD: ['pass'], KeyS: ['steal'], KeyE: ['trick'],
+      KeyF: ['shoot'], KeyD: ['pass'], KeyS: ['steal'], KeyE: ['trick'], KeyG: ['track'],
       KeyW: ['camLeft'], KeyR: ['camRight'], KeyA: ['camReset'], KeyP: ['pause'],
     },
   },
@@ -125,7 +125,7 @@ export class Input {
       this.mouseTaps.add(e.button);
       this.lastDevice = 'keyboard';
     });
-    window.addEventListener('mouseup', (e) => this.mouseBtn.delete(e.button));
+    window.addEventListener('mouseup', (e) => { this.mouseBtn.delete(e.button); if (e.button === 3 || e.button === 4) e.preventDefault(); /* side buttons: no browser back */ });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('mousemove', (e) => {
       if (this.pointerLocked) { this.mouseDX += e.movementX; this.mouseDY += e.movementY; }
@@ -170,6 +170,7 @@ export class Input {
     if (mb.has(0) && this.pointerLocked) down.shoot = true;
     if (mb.has(2) && this.pointerLocked) down.pass = true;
     if (mb.has(1)) down.steal = true;
+    if (mb.has(3) || mb.has(4)) down.track = true; // mouse side buttons
     let cx = this.mouseDX * this.mouseSensitivity;
     let cy = this.mouseDY * this.mouseSensitivity * (this.invertY ? -1 : 1);
     // keyboard camera turning: ~2 rad/s
@@ -195,7 +196,8 @@ export class Input {
       if (b(1)) { down.pass = true; down.back = true; }
       if (b(3)) down.steal = true;
       if (b(6) || b(7)) down.boost = true;
-      if (b(4) || b(5)) down.trick = true;
+      if (b(4)) down.trick = true;
+      if (b(5)) down.track = true;
       if (b(9)) down.pause = true;
       if (b(10) || b(11)) down.camReset = true;
       if (b(12)) my += 1;
