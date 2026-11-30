@@ -10,7 +10,7 @@ import { Skater, SHOT_METER, SkaterDef } from './skater';
 import { AIBrain } from './ai';
 import { ChaseCamera } from './camera';
 import type { GameCtx } from './types';
-import { Particles, Overlay, Trail } from '../render/fx';
+import { Particles, Overlay, Trail, Puffs, Shockwaves } from '../render/fx';
 import type { HUD } from '../ui/hud';
 import type { AudioEngine } from '../audio/engine';
 import type { Sequencer, VoxCalls } from '../audio/sequencer';
@@ -44,6 +44,8 @@ export class Game implements GameCtx {
   human!: Skater;
   camera: ChaseCamera;
   particles = new Particles(700);
+  puffs = new Puffs(180);
+  waves = new Shockwaves(6);
   time = 0;
   score: [number, number] = [0, 0];
   clock = MATCH.length;
@@ -81,7 +83,7 @@ export class Game implements GameCtx {
     this.world = o.arena.world;
     this.camera = new ChaseCamera(innerWidth / innerHeight);
     const sc = o.scene;
-    sc.add(this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points);
+    sc.add(this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points, this.puffs.points, this.waves.group);
 
     const defsA = o.mode === 'freeskate' ? o.teamA.slice(0, 1) : o.teamA;
     const defsB = o.mode === 'freeskate' ? [] : o.teamB;
@@ -126,7 +128,7 @@ export class Game implements GameCtx {
     const sc = this.o.scene;
     for (const s of this.skaters) sc.remove(s.model.root, s.shadow);
     for (const t of this.trails.values()) sc.remove(t.mesh);
-    sc.remove(this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points, this.humanArrow, this.carrierRing, ...this.mateMarkers);
+    sc.remove(this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points, this.puffs.points, this.waves.group, this.humanArrow, this.carrierRing, ...this.mateMarkers);
     this.o.audio?.loop('roll', 0);
     this.o.audio?.loop('grind', 0);
   }
@@ -360,6 +362,13 @@ export class Game implements GameCtx {
     this.o.input.rumble(0.9, 220);
     this.sfx('dunk', hoop.rim);
     this.particles.burst(hoop.rim, 40, SPARK, 6, 0.8, 8);
+    // slam shockwave on the floor under the rim, in the dunker's colours
+    const floorY = this.world.groundAt(hoop.rim.x + hoop.toCourt * 0.8, hoop.rim.z);
+    const under = tmp2.set(hoop.rim.x + hoop.toCourt * 0.8, floorY, hoop.rim.z);
+    const tc = s.team === 0 ? COLORS.teamA.main : COLORS.teamB.main;
+    this.waves.fire(under, tc, 5.5, 0.55);
+    if (funk) this.waves.fire(under, 0xff2ee0, 8, 0.8);
+    this.puffs.ring(under, 14, 4, 1.0, 0.7);
     // style for the dunk itself
     s.addTrick(this, s.dunkName, 300);
   }
@@ -439,6 +448,8 @@ export class Game implements GameCtx {
   }
 
   sfx(name: string, pos?: THREE.Vector3, vol = 1) {
+    // dust kicks up on hard landings and bails (visual, so it runs without audio too)
+    if (pos && (name === 'land' || name === 'bail')) this.puffs.ring(pos, name === 'bail' ? 9 : Math.round(3 + vol * 6), 1.4 + vol * 2, 0.55 + vol * 0.35);
     const a = this.o.audio;
     if (!a || !a.ready) return;
     let v = vol, pan = 0;
@@ -550,6 +561,7 @@ export class Game implements GameCtx {
         this.camera.shake(0.35, 0.4);
         this.o.audio?.fx('orch', 0.6, 0.6);
         this.o.overlay.doFlash('#ff8a1a', 0.3);
+        this.waves.fire(tmp2.set(s.pos.x, this.world.groundAt(s.pos.x, s.pos.z), s.pos.z), 0xff8a1a, 6.5, 0.5);
         for (const o of this.skaters) {
           if (o.team === s.team || hDist(o.pos, s.pos) > 6.5 || o.state === 'dunk') continue;
           tmp.set(o.pos.x - s.pos.x, 0.35, o.pos.z - s.pos.z).normalize();
@@ -720,6 +732,8 @@ export class Game implements GameCtx {
     // --- arena + fx
     this.arena.update(dt, this.time);
     this.particles.update(dt);
+    this.puffs.update(dt);
+    this.waves.update(dt);
 
     // --- audio loops
     if (o.audio) {

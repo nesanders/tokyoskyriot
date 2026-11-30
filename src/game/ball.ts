@@ -3,6 +3,7 @@ import { BALL, HOOP, PHYS } from '../config';
 import { closestT } from '../core/math';
 import { inked, toon } from '../render/toon';
 import { canvas, toTexture } from '../render/textures';
+import { blobShadowMaterial } from '../render/fx';
 import type { Skater } from './skater';
 import type { Hoop } from '../world/hoop';
 import type { World } from '../world/collision';
@@ -73,9 +74,9 @@ export class Ball {
     );
     this.trail.visible = false;
 
-    const sg = new THREE.CircleGeometry(0.22, 12);
+    const sg = new THREE.PlaneGeometry(0.62, 0.62);
     sg.rotateX(-Math.PI / 2);
-    this.shadow = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0x1a0b40, transparent: true, opacity: 0.45, depthWrite: false }));
+    this.shadow = new THREE.Mesh(sg, blobShadowMaterial(0.6));
   }
 
   get free() { return this.owner === null; }

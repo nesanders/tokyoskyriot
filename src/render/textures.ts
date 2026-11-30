@@ -20,7 +20,7 @@ export function toTexture(c: HTMLCanvasElement, opts: { repeat?: boolean; srgb?:
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = opts.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   if (opts.repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
-  t.anisotropy = opts.aniso ?? 4;
+  t.anisotropy = opts.aniso ?? 8; // floor art is seen at grazing angles
   t.needsUpdate = true;
   return t;
 }

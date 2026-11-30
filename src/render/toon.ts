@@ -27,6 +27,45 @@ export const GRADIENT_2 = makeGradient([0.42, 1.0]);
 /** Three bands for large environment surfaces so curvature still reads. */
 export const GRADIENT_3 = makeGradient([0.38, 0.72, 1.0]);
 
+/**
+ * Tiling value-noise texture used to break up large flat surfaces (concrete speckle, grime).
+ * Sampled in world space, so it needs no UVs and stays the same scale on every surface.
+ */
+export const NOISE_TEX = (() => {
+  const N = 128;
+  const data = new Uint8Array(N * N * 4);
+  // sum of a few octaves of smoothed lattice noise, wrapped so it tiles
+  const lattice = (g: number, seed: number) => {
+    const v = new Float32Array(g * g);
+    let s = seed;
+    for (let i = 0; i < v.length; i++) { s = (s * 1664525 + 1013904223) >>> 0; v[i] = s / 4294967296; }
+    return (x: number, y: number) => {
+      const fx = (x / N) * g, fy = (y / N) * g;
+      const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+      const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+      const at = (i: number, j: number) => v[((j % g + g) % g) * g + ((i % g + g) % g)];
+      const a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * sx;
+      const b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * sx;
+      return a + (b - a) * sy;
+    };
+  };
+  const oct = [[4, 0.45, 11], [8, 0.27, 23], [16, 0.17, 37], [64, 0.11, 51]].map(([g, w, seed]) => [lattice(g, seed), w] as const);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let v = 0;
+    for (const [f, w] of oct) v += f(x, y) * w;
+    const b = Math.max(0, Math.min(255, Math.round(v * 255)));
+    const i = (y * N + x) * 4;
+    data[i] = data[i + 1] = data[i + 2] = b; data[i + 3] = 255;
+  }
+  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+})();
+
 export interface ToonOpts {
   map?: THREE.Texture | null;
   rim?: number; // rim light strength 0..1
@@ -37,13 +76,22 @@ export interface ToonOpts {
   side?: THREE.Side;
   transparent?: boolean;
   vertexColors?: boolean;
+  /** world-space grime/speckle + contact shading; defaults on for environment materials */
+  detail?: boolean;
+  /** characters: surfaces facing down take a cool shade, for a sense of form under flat cel light */
+  volume?: boolean;
 }
 
 const matCache = new Map<string, THREE.MeshToonMaterial>();
+/** Surface detail strength and the contact-shade floor (shared by every environment material). */
+export const SURFACE = { detail: 0.16, ao: 0.62 };
 
 export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THREE.MeshToonMaterial {
+  // characters (vertex-coloured) and transparent decals skip the surface detail
+  const detail = opts.detail ?? (!opts.vertexColors && !opts.transparent);
+  const volume = opts.volume ?? false;
   const key = !opts.map && !opts.transparent
-    ? `${new THREE.Color(color).getHex()}|${opts.rim ?? 0}|${opts.bands ?? 2}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}`
+    ? `${new THREE.Color(color).getHex()}|${opts.rim ?? 0}|${opts.bands ?? 2}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}|${detail ? 1 : 0}|${volume ? 1 : 0}`
     : '';
   if (key && matCache.has(key)) return matCache.get(key)!;
   const m = new THREE.MeshToonMaterial({
@@ -59,13 +107,44 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
     m.emissiveIntensity = opts.emissiveIntensity ?? 1;
   }
   const rim = opts.rim ?? 0;
-  if (rim > 0) {
+  if (rim > 0 || detail || volume) {
     const rimColor = new THREE.Color(opts.rimColor ?? 0xffffff);
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uRim = { value: rim };
       shader.uniforms.uRimColor = { value: rimColor };
+      shader.uniforms.uNoise = { value: NOISE_TEX };
+      shader.uniforms.uDetail = { value: SURFACE.detail };
+      shader.uniforms.uAO = { value: SURFACE.ao };
+      if (detail || volume) {
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;')
+          .replace('#include <project_vertex>', `#include <project_vertex>
+            vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+            vWNrm = normalize(mat3(modelMatrix) * objectNormal);`);
+      }
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uRim;\nuniform vec3 uRimColor;')
+        .replace('#include <common>', `#include <common>
+          uniform float uRim; uniform vec3 uRimColor;
+          ${detail || volume ? 'varying vec3 vWPos; varying vec3 vWNrm;' : ''}
+          ${detail ? 'uniform sampler2D uNoise; uniform float uDetail; uniform float uAO;' : ''}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          ${detail ? `{
+            // world-space speckle at two scales, projected along the surface's dominant axis
+            vec3 an = abs(vWNrm);
+            vec2 duv = an.y > 0.6 ? vWPos.xz : (an.x > an.z ? vWPos.zy : vWPos.xy);
+            float n1 = texture2D(uNoise, duv * 0.34).r;
+            float n2 = texture2D(uNoise, duv * 0.028 + 0.37).r;
+            float det = mix(1.0 - uDetail, 1.0 + uDetail * 0.4, smoothstep(0.2, 0.8, n1))
+                      * mix(1.0 - uDetail * 0.9, 1.0 + uDetail * 0.3, smoothstep(0.25, 0.75, n2));
+            // contact shading: walls and ramps darken toward their foot near court level
+            float vert = 1.0 - smoothstep(0.45, 0.8, an.y);
+            float ao = vWPos.y > -0.4 ? mix(uAO, 1.0, smoothstep(0.0, 1.5, vWPos.y)) : 1.0;
+            diffuseColor.rgb *= det * mix(1.0, ao, vert);
+          }` : ''}
+          ${volume ? `{
+            float down = 1.0 - smoothstep(-0.75, 0.15, normalize(vWNrm).y);
+            diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.7, 0.86), down);
+          }` : ''}`)
         .replace(
           '#include <opaque_fragment>',
           `{
@@ -75,7 +154,7 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
           #include <opaque_fragment>`,
         );
     };
-    m.customProgramCacheKey = () => `rim${rim}`;
+    m.customProgramCacheKey = () => `toon|rim${rim}|d${detail ? 1 : 0}|v${volume ? 1 : 0}`;
   }
   if (key) matCache.set(key, m);
   return m;

@@ -1,15 +1,17 @@
 import * as THREE from 'three';
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 
 // Lightweight post pipeline tuned for integrated GPUs:
 //   scene -> (MSAA) target with depth texture
 //   bright pass + blur at 1/4 res -> bloom
 //   composite: depth-based ink edges (comic outlines on everything), bloom, colour grade, vignette.
+//   FXAA on the composited frame (smooths the ink edges, which MSAA can't reach)
 
 const FS_VERT = /* glsl */ `
   varying vec2 vUv;
   void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
-export interface PostSettings { msaa: number; bloom: boolean; edges: boolean; }
+export interface PostSettings { msaa: number; bloom: boolean; edges: boolean; fxaa?: boolean; }
 
 export class Post {
   private target: THREE.WebGLRenderTarget;
@@ -21,6 +23,8 @@ export class Post {
   private brightMat: THREE.ShaderMaterial;
   private blurMat: THREE.ShaderMaterial;
   private compMat: THREE.ShaderMaterial;
+  private fxaaMat: THREE.ShaderMaterial;
+  private ldr: THREE.WebGLRenderTarget;
   enabled = true;
   settings: PostSettings = { msaa: 0, bloom: true, edges: true };
   /** 0..1 extra punch on big moments (dunks, funk) */
@@ -31,6 +35,14 @@ export class Post {
     this.target = this.makeTarget(size.x, size.y, 0);
     this.bloomA = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
     this.bloomB = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    this.ldr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }); // linear values: half float avoids banding
+    this.fxaaMat = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.clone(FXAAShader.uniforms),
+      vertexShader: FXAAShader.vertexShader,
+      // the composite writes linear values into the LDR target; encode to the screen's colour space here
+      fragmentShader: FXAAShader.fragmentShader.replace(/gl_FragColor = ApplyFXAA\( tDiffuse, resolution.xy, vUv \);/, 'gl_FragColor = ApplyFXAA( tDiffuse, resolution.xy, vUv );\n#include <colorspace_fragment>'),
+      depthTest: false, depthWrite: false,
+    });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
     this.quad.frustumCulled = false;
     this.scene.add(this.quad);
@@ -139,6 +151,7 @@ export class Post {
   setSize() {
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.target.setSize(size.x, size.y);
+    this.ldr.setSize(size.x, size.y);
     const bw = Math.max(1, Math.floor(size.x / 4)), bh = Math.max(1, Math.floor(size.y / 4));
     this.bloomA.setSize(bw, bh);
     this.bloomB.setSize(bw, bh);
@@ -178,7 +191,15 @@ export class Post {
     u.uHype.value = this.hype;
     u.uTime.value = t;
     this.quad.material = this.compMat;
-    r.setRenderTarget(null);
+    const fxaa = this.settings.fxaa ?? true;
+    r.setRenderTarget(fxaa ? this.ldr : null);
     r.render(this.scene, this.camera);
+    if (fxaa) {
+      this.fxaaMat.uniforms.tDiffuse.value = this.ldr.texture;
+      this.fxaaMat.uniforms.resolution.value.set(1 / this.ldr.width, 1 / this.ldr.height);
+      this.quad.material = this.fxaaMat;
+      r.setRenderTarget(null);
+      r.render(this.scene, this.camera);
+    }
   }
 }

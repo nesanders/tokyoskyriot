@@ -225,7 +225,7 @@ export class CharacterModel {
    * single outline (glowing parts get their own emissive batch). Keeps draw calls low.
    */
   private optimize() {
-    const mat = toon(0xffffff, { rim: 0.4, rimColor: 0xfff2d0, vertexColors: true });
+    const mat = toon(0xffffff, { rim: 0.45, rimColor: 0xfff2d0, vertexColors: true, volume: true });
     const joints: THREE.Object3D[] = [];
     this.root.traverse((o) => { if (o instanceof THREE.Group) joints.push(o); });
     const bake = (m: THREE.Mesh, withColor: boolean) => {

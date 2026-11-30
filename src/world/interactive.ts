@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { beamMaterial } from '../render/fx';
 import { toon, inked } from '../render/toon';
 import { canvas, toTexture, FONT_BLOCK, FONT_TAG, graffitiPiece } from '../render/textures';
 import { COLORS } from '../config';
@@ -187,7 +188,7 @@ export class Drone {
       this.mesh.add(arm, rotor);
     }
     const beam = new THREE.Mesh(new THREE.ConeGeometry(1.0, 1.4, 16, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xff3040, transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+      beamMaterial(0xff3040, 0.45));
     beam.position.y = -0.75;
     this.mesh.add(beam);
   }
@@ -236,7 +237,7 @@ export class Drone {
     this.eye.position.set(0, 2.38, 2.4);
     this.mesh.add(this.eye);
     const beam = new THREE.Mesh(new THREE.ConeGeometry(2.2, 9, 12, 1, true).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0xfff2c0, transparent: true, opacity: 0.07, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+      beamMaterial(0xfff2c0, 0.26));
     beam.position.set(0, 0.9, 7.8);
     this.mesh.add(beam);
   }

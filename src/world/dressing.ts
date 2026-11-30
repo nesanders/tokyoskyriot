@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { beamMaterial } from '../render/fx';
 import { toon, inked } from '../render/toon';
 import { canvas, toTexture, FONT_BLOCK, FONT_TAG, FONT_MONO, FONT_JP, neonSign } from '../render/textures';
 import { mulberry32 } from '../core/math';
@@ -136,7 +137,7 @@ export function buildDressing(B: Batcher, H: number, HX: number, HZ: number, SPA
   for (const z of [-CW - 0.6, CW + 0.6]) tube(new THREE.Vector3(-CL - 0.5, 0.03, z), new THREE.Vector3(CL + 0.5, 0.03, z), z > 0 ? tubeA : tubeY);
 
   // ---- floodlight towers with fake volumetric beams
-  const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff0c8, transparent: true, opacity: 0.045, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+  const beamMat = beamMaterial(0xfff0c8, 0.16);
   const poleMat = toon(0x2a1a6e, { bands: 3 });
   const FX = SPAN + 4, FZ = QZ + 3.2;
   for (const [x, z] of [[-FX, -FZ], [FX, -FZ], [-FX, FZ], [FX, FZ]]) {

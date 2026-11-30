@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { beamMaterial } from '../render/fx';
 import { World, Box, Kicker } from './collision';
 import { Batcher } from './batcher';
 import {
@@ -156,7 +157,7 @@ export function buildCanalArena(): Arena {
   // ---- dressing: sodium lamps, culvert mouths, puddle reflections, fences, signs
   const lampHead = glow(0xffa84a, 2.0);
   const poleMat = toon('#2a2f55', { bands: 3 });
-  const beamMat = new THREE.MeshBasicMaterial({ color: 0xffa84a, transparent: true, opacity: 0.04, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+  const beamMat = beamMaterial(0xffa84a, 0.15);
   const heavy: THREE.Object3D[] = [];
   for (const sz of [-1, 1]) for (let i = 0; i < 6; i++) {
     const x = -22.5 + i * 9, z = sz * (HZ - 0.8);

@@ -168,7 +168,10 @@ re-sequenced, old-sampler style) sit on top of synthesized slap bass, FM e-piano
 To rebuild the sample pack (needs ffmpeg + numpy): `python3 tools/build_samples.py`.
 
 Rendering: cel shading with inverted-hull outlines on characters plus a post pass with depth-based ink
-edges on the whole scene, bloom on the neon, and a colour grade. Performance target is integrated
+edges on the whole scene, bloom on the neon, a colour grade and FXAA (which also smooths the ink lines). Environment
+materials add world-space grime and contact shading at the foot of walls and ramps from one shared noise texture;
+characters get a cool shade on downward faces. Floodlight and headlight beams fade along their length and toward
+their edges, blob shadows are feathered, and landings, dunks and QUAKE kick up dust puffs and ground shockwaves. Performance target is integrated
 graphics: no shadow maps, merged static geometry and blob shadows. Settings → Graphics → AUTO scales
 the resolution and drops bloom, then all post-processing, if the frame rate can't hold. LOW turns
 the extras off entirely, and HIGH adds 4x MSAA.

@@ -6,6 +6,7 @@ import { CharacterModel, Look } from './character';
 import type { AnimInput, Grab, GrindStyle } from './anim';
 import { GameCtx, Intent, emptyIntent } from './types';
 import { toon } from '../render/toon';
+import { blobShadowMaterial } from '../render/fx';
 
 export interface SkaterStats {
   speed: number; // 0.8..1.2 multipliers
@@ -121,9 +122,9 @@ export class Skater {
 
   constructor(public def: SkaterDef, public team: number, public slot: number) {
     this.model = new CharacterModel(def.look);
-    const sg = new THREE.CircleGeometry(0.55, 16);
+    const sg = new THREE.PlaneGeometry(1.5, 1.5);
     sg.rotateX(-Math.PI / 2);
-    this.shadow = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0x1a0b40, transparent: true, opacity: 0.45, depthWrite: false }));
+    this.shadow = new THREE.Mesh(sg, blobShadowMaterial(0.6));
     this.shadow.renderOrder = 1;
     void toon;
   }
@@ -886,7 +887,7 @@ export class Skater {
     const hgt = Math.max(0, this.pos.y - g);
     const sc = clamp(1 - hgt * 0.12, 0.35, 1);
     this.shadow.scale.setScalar(sc);
-    (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.45 * sc;
+    (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.6 * sc;
     // keep shadows flat on ramps
     const gn = ctx.world.normalAt(this.pos.x, this.pos.z, tmp);
     this.shadow.quaternion.setFromUnitVectors(UP, gn);
