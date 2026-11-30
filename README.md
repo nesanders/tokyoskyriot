@@ -23,7 +23,12 @@ npm install
 npm run dev        # http://localhost:5173 (also exposed on your LAN for phones/tablets)
 npm run build      # static build in dist/
 npm run preview    # serve the build
+npm run check      # typecheck, vocal/crew/road-trip checks, build, and one AI-vs-AI match per court
 ```
+
+`npm run check` runs the matches in headless Chromium if Playwright is installed (otherwise it skips them);
+`--quick` skips them anyway. Each match reports the score, dunks, jump shots, blocks and steals, and fails on page
+errors, NaN positions or a court where nobody scores.
 
 ## Controls
 
@@ -92,6 +97,19 @@ add up to the same total, so picks change how a match plays rather than who is f
 The map shows how the visitors travel (shinkansen, red-eye flight or sky-skiff) with the distance and trip time.
 The crews live in `src/game/teams.ts`, and the map in `src/ui/japanmap.ts`.
 
+## Road Trip
+
+The main menu's **Road Trip** takes your crew across the map: five away games, each on the rival crew's home court,
+then a **Homecoming** final on your own court against the crew that came closest to beating you. The route is
+planned nearest-court-first from your home, and each leg shows how you travel there.
+
+Each stop has a twist: **Opening Night** (just win), **Prove It** (win by 5), **Hostile Crowd** (the home crew plays a
+level up), **Last Train** (a two-minute game), **Showdown** (a level up, and win by 3), and the Homecoming (a level up).
+Lose, or win without meeting the twist, and you retry the stop. Progress saves in the browser, and the main menu
+counts how many crews have finished a trip. The logic is in `src/game/roadtrip.ts`.
+
+![Road Trip: route map and stops](docs/screenshots/road-trip.jpg)
+
 ## The deck (arena interaction)
 
 - **Launch pads** by each hoop: air dunks and alley-oop setups
@@ -155,6 +173,6 @@ the extras off entirely, and HIGH adds 4x MSAA.
 2. ~~Core loop~~ (skate, shoot, pass, steal, dunk, style → funk)
 3. Environments: more arenas (storm-drain canal, highway interchange, shrine, mall atrium, maglev yard)
 4. Systems: power-ups, hazards, graffiti tagging spots, deeper AI roles, replays
-5. Content: tournament ladder (a road trip across the map), trick challenges, 1v1 / H-O-R-S-E, unlockables
+5. Content: ~~Road Trip across the map~~, trick challenges, 1v1 / H-O-R-S-E, unlockables
 6. ~~Characters: full crews with signature perks~~
 7. Story: pirate-radio framing, rival crews, comic-panel cutscenes

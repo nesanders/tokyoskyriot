@@ -33,6 +33,8 @@ export interface GameOpts {
   audio: AudioEngine | null; music: Sequencer | null;
   mode: Mode; teamA: SkaterDef[]; teamB: SkaterDef[];
   difficulty: number; // 0..1
+  /** extra skill for the rival crew only (Road Trip twists), same 0..1 scale */
+  rivalBoost?: number;
   onEnd?: (score: [number, number]) => void;
 }
 
@@ -87,7 +89,7 @@ export class Game implements GameCtx {
     defsB.forEach((d, i) => this.addSkater(d, 1, i));
     this.human = this.skaters[0];
     this.human.isHuman = true;
-    for (const s of this.skaters) if (!s.isHuman) this.brains.set(s, new AIBrain(s, 0.55 + o.difficulty * 0.4 + (s.team === 0 ? 0.05 : 0)));
+    for (const s of this.skaters) if (!s.isHuman) this.brains.set(s, new AIBrain(s, Math.min(1.05, 0.55 + o.difficulty * 0.4 + (s.team === 0 ? 0.05 : (o.rivalBoost ?? 0) * 0.4))));
 
     // markers
     const arrowGeo = new THREE.ConeGeometry(0.16, 0.34, 4);

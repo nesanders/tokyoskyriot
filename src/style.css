@@ -242,3 +242,32 @@ table.ctrl td:first-child { color: var(--cya); }
 @media (max-width: 760px), (max-height: 520px) { .jmap { width: min(190px, 34vw); top: 1vh; } .jleg { font-size: 9px; } }
 .courtblurb { font-family: sans-serif; font-size: 12px; opacity: .85; margin-top: 6px; padding-left: 10px; border-left: 6px solid var(--yel); }
 .courtblurb b { font-family: var(--block); font-weight: normal; color: var(--yel); margin-right: 6px; }
+
+/* Road Trip route map + stop list */
+.jmap.trip { position: static; width: 100%; max-width: 270px; pointer-events: none; }
+.jmap .leg { fill: none; stroke-width: 2.6; }
+.jmap .leg.done { stroke: var(--c); opacity: .95; }
+.jmap .leg.next { stroke: #fffbe0; stroke-dasharray: 6 5; animation: jdash 1.2s linear infinite; }
+.jmap .leg.todo { stroke: rgba(255,255,255,.28); stroke-dasharray: 2 6; }
+.jmap.trip .mover circle { fill: var(--c); }
+.jmap .stopno circle { fill: #14082b; stroke: rgba(255,255,255,.5); stroke-width: 1.5; }
+.jmap .stopno text { font: 10px var(--mono, monospace); fill: #fffbe0; }
+.jmap .stopno.done circle { fill: var(--c); stroke: #14082b; }
+.jmap .stopno.done text { fill: #14082b; font-weight: bold; }
+.jmap .stopno.next circle { stroke: #ffd400; stroke-width: 2.2; }
+.jmap .pin.home circle { fill: var(--c); stroke: #fffbe0; stroke-width: 2; }
+.trip-wrap { display: grid; grid-template-columns: minmax(180px, 270px) 1fr; gap: 16px; align-items: start; }
+.stops { font-family: sans-serif; font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
+.stops .st { display: grid; grid-template-columns: 22px 1fr; gap: 1px 8px; padding: 3px 8px; border-left: 5px solid var(--c); background: rgba(255,255,255,.04); opacity: .55; }
+.stops .st.next { opacity: 1; background: rgba(255,212,0,.1); }
+.stops .st.done { opacity: .85; }
+.stops .st .n { grid-row: span 2; font-family: var(--block); font-size: 18px; color: var(--c); align-self: center; text-align: center; }
+.stops .st .w { color: #fffbe0; }
+.stops .st .w b { font-family: var(--block); font-weight: normal; color: var(--c); }
+.stops .st .tw { font-size: 11px; color: rgba(255,255,255,.7); }
+.stops .st.done .tw { display: none; }
+.stops .st.done .n { grid-row: auto; }
+.stops .st .tw b { color: #ffd400; font-weight: normal; }
+.trip-head { font-family: sans-serif; font-size: 12.5px; line-height: 1.45; margin-bottom: 8px; color: rgba(255,255,255,.85); }
+.trip-head b { color: var(--c); font-family: var(--block); font-weight: normal; font-size: 16px; }
+@media (max-width: 760px) { .trip-wrap { grid-template-columns: 1fr; } .jmap.trip { max-width: 240px; } }

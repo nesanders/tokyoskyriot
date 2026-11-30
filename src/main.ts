@@ -10,6 +10,8 @@ import { Game, Mode } from './game/game';
 import { TEAMS, Team, teamById, homeTeam, applyTeams, teamStats } from './game/teams';
 import { japanMap } from './ui/japanmap';
 import { Coach } from './ui/coach';
+import { routeMap, trip as travel, fmtH } from './ui/japanmap';
+import { TWISTS, planTrip, stopRival, recordResult, finished, loadTrip, saveTrip, tripsDone, type Trip } from './game/roadtrip';
 import { CharacterModel } from './game/character';
 import type { AnimInput } from './game/anim';
 import { HUD } from './ui/hud';
@@ -256,6 +258,135 @@ function crewMenu(mode: Mode) {
   menu.refresh();
 }
 
+// ---------------------------------------------------------------------------
+// Road Trip: beat every crew on their home court, then defend your own
+// ---------------------------------------------------------------------------
+const courtInfo = (id: string) => ARENAS.find((a) => a.id === id);
+function tripLabel() {
+  const t = loadTrip();
+  return t && !finished(t) ? `ROAD TRIP · STOP ${t.idx + 1}/${t.stops.length}` : 'ROAD TRIP';
+}
+function roadTripMenu() {
+  const t = loadTrip();
+  if (!t) return tripCrewMenu();
+  if (finished(t)) return tripComplete(t);
+  tripMenu(t);
+}
+
+function stopList(t: Trip) {
+  return '<div class="stops">' + t.stops.map((st, i) => {
+    const final = i === t.stops.length - 1;
+    const r = st.rival || i <= t.idx ? stopRival(t, i) : null;
+    const tw = TWISTS[st.twist];
+    const state = i < t.idx ? 'done' : i === t.idx ? 'next' : 'todo';
+    const res = st.result ? ` · ✓ ${st.result.score[0]}–${st.result.score[1]}` : '';
+    const who = r && (!final || i <= t.idx) ? r.short : '???';
+    return `<div class="st ${state}" style="--c:${r?.colors.css ?? '#fffbe0'}"><div class="n">${final ? '★' : i + 1}</div>`
+      + `<div class="w"><b>${who}</b> @ ${courtInfo(st.court)?.name ?? ''}${res}</div>`
+      + `<div class="tw"><b>${tw.name}</b> ${tw.desc}</div></div>`;
+  }).join('') + '</div>';
+}
+const tripRoute = (t: Trip) => routeMap(teamById(t.crew), t.stops.map((st) => ({ court: st.court, label: '' })), t.idx, TEAMS);
+
+function tripCrewMenu() {
+  const pick = () => teamById(settings.team);
+  const html = () => {
+    const t = planTrip(pick().id);
+    const km = t.stops.reduce((a, st, i) => a + travel(i ? t.stops[i - 1].court : pick().home, st.court).km, 0);
+    return `<div class="trip-wrap">${tripRoute(t)}<div>${crewCard(pick(), 'YOUR CREW')}`
+      + `<div class="trip-head">Five away games and a homecoming final · <b>${Math.round(km).toLocaleString()} km</b></div></div></div>`;
+  };
+  const refresh = () => {
+    setArena(pick().home);
+    showLineup(pick(), null);
+    const el = menu.root.querySelector('.crewinfo');
+    if (el) el.innerHTML = html();
+    saveSettings(settings);
+  };
+  const back = () => { clearLineup(); mainMenu(); };
+  menu.show({
+    title: 'ROAD TRIP', subtitle: 'PICK YOUR CREW', cls: 'crewsel', back,
+    items: [
+      { label: 'YOUR CREW', value: () => pick().short, change: (d: number) => { settings.team = TEAMS[(TEAMS.indexOf(pick()) + d + TEAMS.length) % TEAMS.length].id; refresh(); } },
+      { label: 'HIT THE ROAD', action: () => { const t = planTrip(pick().id); saveTrip(t); tripMenu(t); } },
+      { label: 'BACK', action: back },
+    ],
+    html: '<div class="crewinfo"></div>', startAt: 1,
+  });
+  refresh();
+}
+
+function tripMenu(t: Trip) {
+  const crew = teamById(t.crew);
+  const st = t.stops[t.idx];
+  const rival = stopRival(t);
+  const from = t.idx ? t.stops[t.idx - 1].court : crew.home;
+  const leg = st.court === from ? null : travel(from, st.court);
+  const tw = TWISTS[st.twist];
+  setArena(st.court);
+  showLineup(crew, rival);
+  const back = () => { clearLineup(); mainMenu(); };
+  const play = () => startGame('match', { team: crew.id, rival: rival.id, court: st.court, rivalBoost: tw.diff, length: tw.length, trip: true });
+  menu.show({
+    title: 'ROAD TRIP', subtitle: `${crew.name} • STOP ${t.idx + 1} OF ${t.stops.length}`, cls: 'crewsel', back,
+    html: `<div class="trip-wrap">${tripRoute(t)}<div>`
+      + `<div class="trip-head" style="--c:${rival.colors.css}">NEXT: <b>${rival.name}</b> at ${courtInfo(st.court)?.name}`
+      + `${leg ? ` · ${leg.mode} from ${courtInfo(from)?.short}, ${Math.round(leg.km)} km, ${fmtH(leg.hours)}` : ' · home court'}`
+      + `${t.attempts ? ` · attempt ${t.attempts + 1}` : ''}<br/><span style="color:#ffd400">${tw.name}</span>: ${tw.desc}</div>${stopList(t)}</div></div>`,
+    items: [
+      { label: `PLAY VS ${rival.short}`, action: play },
+      { label: 'ABANDON TRIP', action: () => confirmAbandon(t) },
+      { label: 'BACK', action: back },
+    ],
+  });
+}
+
+function confirmAbandon(t: Trip) {
+  menu.show({
+    title: 'ABANDON TRIP?', subtitle: 'your progress on this road trip is lost', back: () => tripMenu(t),
+    items: [
+      { label: 'KEEP GOING', action: () => tripMenu(t) },
+      { label: 'ABANDON', action: () => { saveTrip(null); clearLineup(); mainMenu(); } },
+    ],
+  });
+}
+
+function tripResults(score: [number, number]) {
+  const t = loadTrip();
+  if (!t) return quitToMenu();
+  const stop = t.stops[t.idx];
+  const rival = stopRival(t);
+  const v = recordResult(t, score);
+  const done = finished(t);
+  const sub = `${COLORS.teamA.short} ${score[0]} — ${score[1]} ${COLORS.teamB.short}`;
+  menu.show({
+    title: done ? 'ROAD TRIP COMPLETE' : v.passed ? 'STOP CLEARED' : 'NOT YET', subtitle: sub, cls: v.passed ? 'win' : 'lose',
+    html: `<div class="tips">${v.reason} ${v.passed ? '' : `<b>${TWISTS[stop.twist].name}</b>: ${TWISTS[stop.twist].desc}`}</div>`,
+    items: done
+      ? [{ label: 'SEE THE TRIP', action: () => quitToMenu(() => tripComplete(t)) }, { label: 'MAIN MENU', action: () => quitToMenu() }]
+      : v.passed
+        ? [{ label: 'NEXT STOP', action: () => quitToMenu(() => tripMenu(t)) }, { label: 'MAIN MENU', action: () => quitToMenu() }]
+        : [{ label: `RETRY VS ${rival.short}`, action: restart }, { label: 'ROAD TRIP MAP', action: () => quitToMenu(() => tripMenu(t)) }, { label: 'MAIN MENU', action: () => quitToMenu() }],
+    footer: game ? `STYLE POINTS: ${game.styleScore.toLocaleString()}` : '',
+  });
+}
+
+function tripComplete(t: Trip) {
+  const crew = teamById(t.crew);
+  setArena(crew.home);
+  showLineup(crew, null);
+  const tries = t.stops.reduce((a, st) => a + (st.result?.attempts ?? 0), 0);
+  const back = () => { clearLineup(); mainMenu(); };
+  menu.show({
+    title: 'ROAD TRIP COMPLETE', subtitle: `${crew.name} took on all of Japan`, cls: 'crewsel', back,
+    html: `<div class="trip-wrap">${tripRoute(t)}<div><div class="trip-head" style="--c:${crew.colors.css}"><b>${crew.name}</b> · ${t.stops.length} wins in ${tries} matches</div>${stopList(t)}</div></div>`,
+    items: [
+      { label: 'NEW ROAD TRIP', action: () => { saveTrip(null); tripCrewMenu(); } },
+      { label: 'MAIN MENU', action: back },
+    ],
+  });
+}
+
 function mainMenu() {
   hud.show(false);
   touch.show(false);
@@ -264,11 +395,12 @@ function mainMenu() {
     title: `<span class="t0">${GAME_TITLE.split(' ')[0]}</span>${GAME_TITLE.split(' ').slice(1).join(' ')}`, subtitle: GAME_SUBTITLE, cls: 'main',
     items: [
       { label: 'QUICK MATCH', action: () => crewMenu('match') },
+      { label: tripLabel(), action: roadTripMenu },
       { label: 'FREE SKATE', action: () => crewMenu('freeskate') },
       { label: 'HOW TO PLAY', action: () => howTo(mainMenu) },
       { label: 'SETTINGS', action: () => settingsMenu(mainMenu) },
     ],
-    footer: `${TEAMS.length} CREWS • ${ARENAS.length} COURTS • 3 v 3 ON WHEELS`,
+    footer: `${TEAMS.length} CREWS • ${ARENAS.length} COURTS • ${tripsDone().length}/${TEAMS.length} ROAD TRIPS DONE`,
   });
 }
 
@@ -305,7 +437,8 @@ ${keyboardDiagram()}
 <b>Defend:</b> SHOOT without the ball <b>blocks</b>; time it to the release. STEAL swipes; BOOST into the carrier body-checks.<br/>
 <b>Style:</b> grind rails, ride walls, spin in the air. Combos refill <b>BOOST</b> and charge <b>FUNK</b>; a full FUNK makes your next shot a guaranteed +1. Land straight or you bail.<br/>
 <b>On court:</b> launch pads and boost rings, two power-ups (<b>TURBO</b> endless boost, <b>QUAKE</b> knocks rivals back), and one hazard or gimmick per court.<br/>
-<b>Crews:</b> six crews, each with a uniform, stat leanings and a <b>signature perk</b>. All are equally strong overall.
+<b>Crews:</b> six crews, each with a uniform, stat leanings and a <b>signature perk</b>. All are equally strong overall.<br/>
+<b>Road Trip:</b> beat every crew on their home court, one twist per stop, then win the Homecoming on your own court.
 </div>`;
 
 function howTo(back: () => void) {
@@ -348,10 +481,10 @@ function pauseMenu() {
     title: 'PAUSED', back: resume,
     items: [
       { label: 'RESUME', action: resume },
-      { label: 'RESTART', action: () => startGame(game!.o.mode) },
+      { label: 'RESTART', action: restart },
       { label: 'HOW TO PLAY', action: () => howTo(pauseMenu) },
       { label: 'SETTINGS', action: () => settingsMenu(pauseMenu) },
-      { label: 'QUIT TO MENU', action: quitToMenu },
+      { label: 'QUIT TO MENU', action: () => quitToMenu() },
     ],
   });
 }
@@ -363,42 +496,51 @@ function resume() {
   input.requestPointerLock();
 }
 
-function quitToMenu() {
+function quitToMenu(next: () => void = mainMenu) {
   game?.dispose();
   game = null;
   clearLineup();
   input.exitPointerLock();
+  hud.show(false);
+  touch.show(false);
   music?.start(RADIO_888);
-  mainMenu();
+  next();
 }
 
 function results(score: [number, number]) {
   if (!game) return;
   input.exitPointerLock();
+  if (lastStart.opts?.trip) return tripResults(score);
   const won = score[0] > score[1];
   menu.show({
     title: won ? 'VICTORY' : 'DEFEAT', subtitle: `${COLORS.teamA.short} ${score[0]} — ${score[1]} ${COLORS.teamB.short}`, cls: won ? 'win' : 'lose',
     items: [
-      { label: 'REMATCH', action: () => startGame('match') },
-      { label: 'MAIN MENU', action: quitToMenu },
+      { label: 'REMATCH', action: restart },
+      { label: 'MAIN MENU', action: () => quitToMenu() },
     ],
     footer: `STYLE POINTS: ${game.styleScore.toLocaleString()}`,
   });
 }
 
-function startGame(mode: Mode) {
+/** Explicit match setup (Road Trip); Quick Match and Free Skate read the saved settings instead. */
+interface StartOpts { team: string; rival: string; court: string; rivalBoost: number; length?: number; trip?: boolean }
+let lastStart: { mode: Mode; opts?: StartOpts } = { mode: 'match' };
+const restart = () => startGame(lastStart.mode, lastStart.opts);
+
+function startGame(mode: Mode, opts?: StartOpts) {
+  lastStart = { mode, opts };
   menu.hide();
   clearLineup();
   game?.dispose();
-  MATCH.length = LENGTHS[settings.length];
-  const mine = teamById(settings.team);
-  const rival = rivalFor(mine);
+  MATCH.length = opts?.length ?? LENGTHS[settings.length];
+  const mine = teamById(opts?.team ?? settings.team);
+  const rival = opts ? teamById(opts.rival) : rivalFor(mine);
   applyTeams(mine, rival);
-  setArena(settings.arena ?? 'skydeck'); // rebuilds the court if the crew colours changed
+  setArena(opts?.court ?? settings.arena ?? 'skydeck'); // rebuilds the court if the crew colours changed
   hud.setTeams();
   game = new Game({
     scene, arena, input, hud, overlay, audio, music, mode,
-    teamA: mine.members, teamB: rival.members, difficulty: settings.difficulty / 2,
+    teamA: mine.members, teamB: rival.members, difficulty: settings.difficulty / 2, rivalBoost: opts?.rivalBoost ?? 0,
     onEnd: (s) => results(s),
   });
   applyQuality();
@@ -518,4 +660,4 @@ requestAnimationFrame(frame);
 void init();
 
 // debug handle for testing in the console
-(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena, crewMenu, debugView, lineup };
+(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena, crewMenu, debugView, lineup, results, roadTripMenu };

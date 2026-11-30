@@ -52,8 +52,11 @@ function km(a: LL, b: LL) {
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
+/** Straight-line distance between two courts. */
+export const courtKm = (a: string, b: string) => km(COURT_SITES[a].ll, COURT_SITES[b].ll);
+
 interface Trip { mode: string; hours: number; km: number }
-function trip(from: string, to: string): Trip {
+export function trip(from: string, to: string): Trip {
   const d = km(COURT_SITES[from].ll, COURT_SITES[to].ll);
   if (from === 'isle' || to === 'isle') return { mode: 'SKY-SKIFF', km: d, hours: d / 160 + 0.5 };
   if (d > 750) return { mode: 'RED-EYE FLIGHT', km: d, hours: d / 700 + 2 };
@@ -61,7 +64,7 @@ function trip(from: string, to: string): Trip {
   return { mode: 'SHINKANSEN', km: d, hours: d / 230 + 0.3 };
 }
 
-const fmtH = (h: number) => (h < 1 ? `${Math.round(h * 60)} min` : `${Math.floor(h)}h ${String(Math.round((h % 1) * 60)).padStart(2, '0')}m`);
+export const fmtH = (h: number) => (h < 1 ? `${Math.round(h * 60)} min` : `${Math.floor(h)}h ${String(Math.round((h % 1) * 60)).padStart(2, '0')}m`);
 
 /**
  * The map. `mine` and `rival` are the two crews; `court` is the match venue. Any crew not
@@ -102,14 +105,59 @@ export function japanMap(mine: Team, rival: Team | null, court: string, allTeams
     legend += `<div class="trow" style="--c:${t.colors.css}"><b>${t.short}</b> ${tr.mode} · ${Math.round(tr.km)} km · ${fmtH(tr.hours)}</div>`;
   });
   const site = COURT_SITES[court];
-  const venue = `<g class="venue"><circle cx="${cx}" cy="${cy}" r="11"/><circle cx="${cx}" cy="${cy}" r="11" class="ring"/></g>`;
+  return `<div class="jmap"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`
+    + base() + routes + venue(cx, cy) + pins
+    + `<text x="${W - 12}" y="${H - 14}" text-anchor="end" class="jtitle">日本 · ROAD TRIP</text></svg>`
+    + `<div class="jleg"><div class="tvenue">MATCH AT <b>${site.town.toUpperCase()}</b></div>${legend}</div></div>`;
+}
+
+const venue = (cx: number, cy: number) => `<g class="venue"><circle cx="${cx}" cy="${cy}" r="11"/><circle cx="${cx}" cy="${cy}" r="11" class="ring"/></g>`;
+
+/** Land and a few decorative grid lines (lat/lon every 2 degrees). */
+function base() {
   const land = [HOKKAIDO, HONSHU, SHIKOKU, KYUSHU].map((p) => `<path d="${path(p)}"/>`).join('');
-  // a few decorative grid lines (lat/lon every 2 degrees)
   let grid = '';
   for (let lon = 130; lon <= 146; lon += 2) { const [x] = proj([lon, 0]); grid += `<line x1="${x}" y1="0" x2="${x}" y2="${H}"/>`; }
   for (let lat = 32; lat <= 46; lat += 2) { const [, y] = proj([0, lat]); grid += `<line x1="0" y1="${y}" x2="${W}" y2="${y}"/>`; }
-  return `<div class="jmap"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`
-    + `<g class="grid">${grid}</g><g class="land">${land}</g>${routes}${venue}${pins}`
-    + `<text x="${W - 12}" y="${H - 14}" text-anchor="end" class="jtitle">日本 · ROAD TRIP</text></svg>`
-    + `<div class="jleg"><div class="tvenue">MATCH AT <b>${site.town.toUpperCase()}</b></div>${legend}</div></div>`;
+  return `<g class="grid">${grid}</g><g class="land">${land}</g>`;
+}
+
+/**
+ * Road Trip route: legs already travelled are solid, the next leg is animated, later legs are
+ * faint. Stops are numbered; the last stop (home) is the final.
+ */
+export function routeMap(crew: Team, stops: { court: string; label: string }[], idx: number, allTeams: Team[]): string {
+  let legs = '', marks = '', mover = '';
+  let from = crew.home;
+  stops.forEach((st, i) => {
+    const [x0, y0] = proj(COURT_SITES[from].ll), [x1, y1] = proj(COURT_SITES[st.court].ll);
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, len = Math.hypot(x1 - x0, y1 - y0) || 1;
+    // the homecoming leg bows the other way so it doesn't retrace the trip
+    const bow = Math.min(55, len * 0.22) * (i === stops.length - 1 ? -1 : 1);
+    const d = `M${x0.toFixed(1)},${y0.toFixed(1)} Q${(mx - (y1 - y0) / len * bow).toFixed(1)},${(my + (x1 - x0) / len * bow).toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+    const state = i < idx ? 'done' : i === idx ? 'next' : 'todo';
+    legs += `<path d="${d}" class="leg ${state}"/>`;
+    if (state === 'next') {
+      mover = `<g class="mover"><circle r="6"/><circle r="2.2" class="core"/><animateMotion dur="${(2.4 + len / 110).toFixed(2)}s" repeatCount="indefinite" path="${d}" keyPoints="0;1;1" keyTimes="0;0.8;1" calcMode="linear"/></g>`;
+    }
+    const final = i === stops.length - 1;
+    if (!final) marks += `<g class="stopno ${state}"><circle cx="${x1}" cy="${y1}" r="8"/><text x="${x1}" y="${y1 + 3.6}" text-anchor="middle">${state === 'done' ? '✓' : i + 1}</text></g>`;
+    from = st.court;
+  });
+  let pins = '';
+  for (const t of allTeams) {
+    const site = COURT_SITES[t.home];
+    if (!site) continue;
+    const [x, y] = proj(site.ll);
+    const home = t.home === crew.home;
+    pins += `<g class="pin on${home ? ' home' : ''}" style="--c:${t.colors.css}">`
+      + (t.home === 'isle' ? `<ellipse cx="${x}" cy="${y + 4}" rx="11" ry="3.5" class="cloud"/>` : '')
+      + (home ? `<circle cx="${x}" cy="${y}" r="7"/>` : '')
+      + `<text x="${x + (site.anchor === 'end' ? -12 : 12)}" y="${y + 3.5}" text-anchor="${site.anchor ?? 'start'}">${home ? '★ ' : ''}${t.short}</text></g>`;
+  }
+  const next = stops[Math.min(idx, stops.length - 1)];
+  const [vx, vy] = proj(COURT_SITES[next.court].ll);
+  return `<div class="jmap trip" style="--c:${crew.colors.css}"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`
+    + base() + legs + (idx < stops.length ? venue(vx, vy) : '') + mover + marks + pins
+    + `<text x="${W - 12}" y="${H - 14}" text-anchor="end" class="jtitle">日本 · ROAD TRIP</text></svg></div>`;
 }
