@@ -18,7 +18,7 @@ const TIPS: Tip[] = [
   { id: 'pass', when: (g) => g.ball.owner === g.human && g.time > 20,
     text: { keyboard: (L) => `${K(L, 'pass')}${L.mouse ? ' (or right-click)' : ''} passes · fly at the rim and a teammate lobs an alley-oop`, gamepad: 'B passes · fly at the rim and a teammate lobs an alley-oop', touch: 'PASS · fly at the rim and a teammate lobs an alley-oop' } },
   { id: 'air', when: (g) => g.human.state === 'air' && g.human.airTime > 0.4,
-    text: { keyboard: (L) => `${K(L, 'trick')} spins in the air · land straight or you bail`, gamepad: 'LB spins in the air · land straight or you bail', touch: 'TRICK spins in the air · land straight or you bail' } },
+    text: { keyboard: (L) => `${K(L, 'trick')} pulls a trick in the air · land straight or you bail`, gamepad: 'LB pulls a trick in the air · land straight or you bail', touch: 'TRICK pulls a trick in the air · land straight or you bail' } },
   { id: 'style', when: (g) => g.human.state === 'grind' || g.human.state === 'wall',
     text: { keyboard: 'Grinds, wall rides and spins fill BOOST and FUNK', gamepad: 'Grinds, wall rides and spins fill BOOST and FUNK', touch: 'Grinds, wall rides and spins fill BOOST and FUNK' } },
 ];

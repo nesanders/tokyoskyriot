@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DEFAULT_STYLE, type AirPose, type TrickStyle } from './tricks';
 import { clamp, lerp } from '../core/math';
 
 // ---------------------------------------------------------------------------
@@ -16,7 +17,7 @@ export type Joint = typeof JOINTS[number];
 export type AnimEvent = 'jump' | 'land' | 'pass' | 'swipe' | 'catch' | 'release' | 'celebrate' | 'bail' | 'grindOn' | 'dunkSlam' | 'trick' | 'block';
 
 export type GrindStyle = 'frontside' | 'soul' | 'royale';
-export type Grab = 'mute' | 'indy' | 'tail' | 'superman';
+export type Grab = AirPose;
 
 export interface AnimInput {
   state: 'skate' | 'air' | 'grind' | 'wall' | 'dunk' | 'hang' | 'stun';
@@ -42,6 +43,10 @@ export interface AnimInput {
   lookYaw: number; // head target relative to facing
   spin: number;
   flip: number;
+  /** barrel-roll rotation (z) */
+  roll?: number;
+  /** a chosen trick pose is being held */
+  posing?: boolean;
 }
 
 const _ka = new THREE.Vector3(), _kb = new THREE.Vector3(), _kc = new THREE.Vector3(), _kd = new THREE.Vector3();
@@ -194,7 +199,7 @@ export class Animator {
       const s = this.rot[j], t = this.tgt[j];
       for (let i = 0; i < 3; i++) { s[i].t = t[i]; stepSpring(s[i], dt); }
       const o = this.joints[j];
-      if (j === 'body') o.rotation.set(s[0].x + a.flip, s[1].x + a.spin, s[2].x);
+      if (j === 'body') o.rotation.set(s[0].x + a.flip, s[1].x + a.spin, s[2].x + (a.roll ?? 0));
       else o.rotation.set(s[0].x, s[1].x, s[2].x);
     }
     for (let i = 0; i < 3; i++) { this.hip[i].t = this.hipT[i]; stepSpring(this.hip[i], dt); }
@@ -324,38 +329,109 @@ export class Animator {
     this.set('armR', -0.7 * rising - 0.3, 0, -0.7 - rising * 0.4);
     this.set('foreL', -0.3, 0, 0); this.set('foreR', -0.3, 0, 0);
 
-    if ((a.spinning || a.vert) && !a.hasBall) {
-      const g = T;
-      switch (a.grab) {
-        case 'mute': // fold over, right hand reaches across to the left skate
-          this.mix('torso', 1.0, 0.25, 0, g);
-          this.mix('legL', -1.45, 0.15, 0.15, g); this.mix('legR', -1.35, -0.1, -0.12, g);
-          this.mix('shinL', 1.25, 0, 0, g); this.mix('shinR', 1.2, 0, 0, g);
-          this.mix('armR', -0.95, 0.3, 0.35, g); this.mix('foreR', -0.25, 0, 0, g);
-          this.mix('armL', -1.6, 0, 1.1, g); this.mix('foreL', -0.2, 0, 0, g);
-          break;
-        case 'indy': // fold over, right hand grabs the outside of the right skate; left arm styles out
-          this.mix('torso', 0.95, -0.2, -0.15, g);
-          this.mix('legL', -1.4, 0.1, 0.2, g); this.mix('legR', -1.3, -0.2, -0.3, g);
-          this.mix('shinL', 1.2, 0, 0, g); this.mix('shinR', 1.15, 0, 0, g);
-          this.mix('armR', -1.0, 0, 0.05, g); this.mix('foreR', -0.2, 0, 0, g);
-          this.mix('armL', -2.5, 0, 0.8, g); this.mix('foreL', -0.15, 0, 0, g);
-          break;
-        case 'tail': // legs kicked back, reach behind
-          this.mix('legL', 0.35, 0.1, 0.15, g); this.mix('legR', 0.25, -0.1, -0.15, g);
-          this.mix('shinL', 2.0, 0, 0, g); this.mix('shinR', 2.1, 0, 0, g);
-          this.mix('armR', 1.0, 0, -0.4, g); this.mix('foreR', -0.4, 0, 0, g);
-          this.mix('armL', -1.8, 0, 1.1, g);
-          this.mix('torso', -0.15, 0, 0, g);
-          break;
-        case 'superman': // stretched out flat
-          this.mix('legL', 0.45, 0, 0.12, g); this.mix('legR', 0.45, 0, -0.12, g);
-          this.mix('shinL', 0.2, 0, 0, g); this.mix('shinR', 0.2, 0, 0, g);
-          this.mix('armL', -2.9, 0, 0.3, g); this.mix('armR', -2.9, 0, -0.3, g);
-          this.mix('foreL', 0, 0, 0, g); this.mix('foreR', 0, 0, 0, g);
-          this.mix('torso', 0.9, 0, 0, g);
-          break;
+    const showPose = a.posing || ((a.spinning || a.vert) && !a.hasBall);
+    if (showPose) {
+      // a chosen trick holds firmly until it's time to reach for the landing
+      const g = a.posing ? clamp(0.95 - land * 0.8, 0, 1) : T;
+      this.airPose(a.grab, g);
+    }
+  }
+
+  /** trick style of this skater (set by the Skater) */
+  style: TrickStyle = DEFAULT_STYLE;
+
+  /** Blend toward a pose joint target, mirrored for goofy-footed skaters. */
+  private mixP(j: Joint, x: number, y: number, z: number, w: number) {
+    if (this.style.mirror) {
+      const sw: Partial<Record<Joint, Joint>> = { armL: 'armR', armR: 'armL', foreL: 'foreR', foreR: 'foreL', handL: 'handR', handR: 'handL', legL: 'legR', legR: 'legL', shinL: 'shinR', shinR: 'shinL', footL: 'footR', footR: 'footL' };
+      this.mix(sw[j] ?? j, x, -y, -z, w);
+    } else this.mix(j, x, y, z, w);
+  }
+
+  private airPose(p: AirPose, g: number) {
+    const st = this.style, tight = st.tight;
+    const M = (j: Joint, x: number, y: number, z: number) => this.mixP(j, x, y, z, g);
+    // shins scale with how tightly this skater tucks
+    const shins = (l: number, r: number) => { M('shinL', l * tight, 0, 0); M('shinR', r * tight, 0, 0); };
+    switch (p) {
+      case 'mute': // fold over, right hand reaches across to the left skate
+        M('torso', 1.0, 0.25, 0); M('legL', -1.45, 0.15, 0.15); M('legR', -1.35, -0.1, -0.12); shins(1.25, 1.2);
+        M('armR', -0.95, 0.3, 0.35); M('foreR', -0.25, 0, 0); M('armL', -1.6, 0, 1.1); M('foreL', -0.2, 0, 0);
+        break;
+      case 'indy': // right hand grabs the outside of the right skate; left arm styles out
+        M('torso', 0.95, -0.2, -0.15); M('legL', -1.4, 0.1, 0.2); M('legR', -1.3, -0.2, -0.3); shins(1.2, 1.15);
+        M('armR', -1.0, 0, 0.05); M('foreR', -0.2, 0, 0); M('armL', -2.5, 0, 0.8); M('foreL', -0.15, 0, 0);
+        break;
+      case 'tail': // legs kicked back, reach behind
+        M('legL', 0.35, 0.1, 0.15); M('legR', 0.25, -0.1, -0.15); shins(2.0, 2.1);
+        M('armR', 1.0, 0, -0.4); M('foreR', -0.4, 0, 0); M('armL', -1.8, 0, 1.1); M('torso', -0.15, 0, 0);
+        break;
+      case 'superman': // stretched out flat, arms forward
+        M('legL', 0.45, 0, 0.12); M('legR', 0.45, 0, -0.12); shins(0.2, 0.2);
+        M('armL', -2.9, 0, 0.3); M('armR', -2.9, 0, -0.3); M('foreL', 0, 0, 0); M('foreR', 0, 0, 0); M('torso', 0.9, 0, 0);
+        break;
+      case 'japan': // knees tucked up behind, hand reaching back to the skate, other arm high
+        M('torso', 0.6, 0.3, 0); M('legL', -0.9, 0.1, 0.2); M('legR', -0.6, -0.1, -0.15); shins(2.1, 2.0);
+        M('armR', 0.55, 0.3, 0.45); M('foreR', -0.5, 0, 0); M('armL', -2.7, 0, 0.9); M('foreL', -0.1, 0, 0); M('head', -0.3, 0.3, 0);
+        break;
+      case 'stalefish': // back hand round behind the legs to the heel
+        M('torso', 0.55, -0.35, 0); M('legL', -1.15, 0, 0.15); M('legR', -1.25, 0, -0.1); shins(1.6, 1.7);
+        M('armR', 0.9, 0, -0.15); M('foreR', -0.35, 0, 0); M('armL', -1.5, 0, 1.25); M('foreL', -0.3, 0, 0);
+        break;
+      case 'rocket': // legs straight out in front, both hands to the skates
+        M('legL', -1.65, 0, 0.08); M('legR', -1.65, 0, -0.08); shins(0.1, 0.1); M('torso', 0.95, 0, 0);
+        M('armL', -1.35, 0, 0.12); M('armR', -1.35, 0, -0.12); M('foreL', -0.05, 0, 0); M('foreR', -0.05, 0, 0);
+        break;
+      case 'christ': // body straight, arms wide, chin up
+        M('legL', -0.05, 0, 0.04); M('legR', -0.05, 0, -0.04); shins(0.12, 0.12); M('torso', -0.25, 0, 0);
+        M('armL', -0.05, 0, 1.55); M('armR', -0.05, 0, -1.55); M('foreL', 0, 0, 0); M('foreR', 0, 0, 0); M('head', -0.35, 0, 0);
+        break;
+      case 'spread': // legs wide, arms up and out
+        M('legL', -0.35, 0, 0.85); M('legR', -0.35, 0, -0.85); shins(0.25, 0.25); M('torso', -0.1, 0, 0);
+        M('armL', -2.3, 0, 0.95); M('armR', -2.3, 0, -0.95); M('foreL', -0.1, 0, 0); M('foreR', -0.1, 0, 0);
+        break;
+      case 'daffy': // one leg forward, one back, arms opposite
+        M('legL', -1.35, 0, 0.1); M('legR', 0.75, 0, -0.1); shins(0.1, 0.35); M('torso', 0.1, 0, 0);
+        M('armL', 0.7, 0, 0.6); M('armR', -1.3, 0, -0.55); M('foreL', -0.2, 0, 0); M('foreR', -0.3, 0, 0);
+        break;
+      case 'toetouch': // straddle up in front, reach for the toes
+        M('legL', -1.45, 0, 0.8); M('legR', -1.45, 0, -0.8); shins(0.05, 0.05); M('torso', 0.75, 0, 0);
+        M('armL', -1.5, 0, 0.75); M('armR', -1.5, 0, -0.75); M('foreL', 0, 0, 0); M('foreR', 0, 0, 0);
+        break;
+      case 'kick': // flying kick: lead leg straight out, back leg tucked, guard up
+        M('legR', -1.75, 0, -0.05); M('legL', -0.85, 0, 0.15); shins(1.8, 0.05); M('torso', -0.15, -0.3, 0);
+        M('armR', 0.55, 0, -0.35); M('foreR', -1.4, 0, 0); M('armL', -1.4, 0, 0.35); M('foreL', -1.6, 0, 0); M('head', 0, -0.3, 0);
+        break;
+      case 'heelclick': // knees bend to one side, heels together, arms up
+        M('body', 0, 0, 0.35); M('legL', -0.25, 0, -0.25); M('legR', -0.25, 0, -0.5); shins(1.3, 1.3);
+        M('armL', -2.8, 0, 0.45); M('armR', -2.8, 0, -0.45); M('foreL', -0.3, 0, 0); M('foreR', -0.3, 0, 0);
+        break;
+      case 'tuck': // knees to the chest, arms hugging the shins (flips)
+        M('legL', -1.75, 0, 0.1); M('legR', -1.75, 0, -0.1); shins(2.2, 2.2); M('torso', 0.9, 0, 0);
+        M('armL', -1.05, 0, 0.3); M('armR', -1.05, 0, -0.3); M('foreL', -1.3, 0, 0); M('foreR', -1.3, 0, 0); M('head', 0.3, 0, 0);
+        break;
+      case 'layout': // straight, arched, arms overhead (layout flips)
+        M('legL', 0.1, 0, 0.03); M('legR', 0.1, 0, -0.03); shins(0.05, 0.05); M('torso', -0.3, 0, 0);
+        M('armL', -3.0, 0, 0.15); M('armR', -3.0, 0, -0.15); M('foreL', 0, 0, 0); M('foreR', 0, 0, 0);
+        break;
+      case 'ballRound': { // around the world: the ball hand sweeps round the waist, the other takes it behind
+        const ph = this.t * 9;
+        M('armR', -0.5, Math.sin(ph) * 1.4, -0.75 + Math.cos(ph) * 0.3); M('foreR', -1.2, 0, 0);
+        M('armL', -0.4, -Math.sin(ph) * 0.8, 0.7); M('foreL', -1.1, 0, 0);
+        M('torso', 0.2, Math.sin(ph) * 0.3, 0); M('legL', -0.9, 0, 0.15); M('legR', -0.5, 0, -0.15); shins(1.2, 1.0);
+        break;
       }
+      case 'ballHigh': // sky hook: ball up high one-handed, other arm out, legs scissored
+        M('armR', -3.05, 0, -0.15); M('foreR', -0.15, 0, 0); M('handR', -0.4, 0, 0);
+        M('armL', -0.4, 0, 1.15); M('foreL', -0.3, 0, 0); M('torso', -0.2, 0.25, 0);
+        M('legL', -1.1, 0, 0.1); M('legR', 0.3, 0, -0.1); shins(0.9, 0.6);
+        break;
+    }
+    // loose skaters let the arms flow; stiff ones hold the shape
+    if (st.flair > 0) {
+      const f = st.flair * g * 0.22;
+      this.add('armL', Math.sin(this.t * 6.3) * f, 0, Math.sin(this.t * 4.1) * f);
+      this.add('armR', Math.sin(this.t * 5.7 + 1) * f, 0, -Math.sin(this.t * 4.7 + 2) * f);
     }
   }
 
@@ -568,7 +644,7 @@ export class Animator {
       }
     }
     // hold the ball in front when not dribbling/shooting (grinding, flying, stunned)
-    if (a.hasBall && a.shootCharge < 0 && (a.state === 'grind' || a.state === 'air')) {
+    if (a.hasBall && a.shootCharge < 0 && (a.state === 'grind' || a.state === 'air') && !(a.posing && (a.grab === 'ballRound' || a.grab === 'ballHigh'))) {
       this.mix('armR', -0.7, -0.4, -0.35, 0.8); this.mix('foreR', -1.2, 0, 0, 0.8);
     }
     void speedK;

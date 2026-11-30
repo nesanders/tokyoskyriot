@@ -53,7 +53,7 @@ work in menus.
 | Pass / call for the ball | K | Right click / C | X | D | B | PASS |
 | Steal | L | E | C | S | Y | STEAL |
 | Boost (ram the carrier to body-check) | Left Shift | Left Shift | Left Shift | Right Shift | LT / RT | BOOST |
-| Air trick (spin) | I | Q | A | E | LB | TRICK |
+| Air trick | I | Q | A | E | LB | TRICK |
 | **Ball** (hold): camera on the ball, chase a loose ball, **defensive stance** near an opposing carrier | H | G / mouse side button | S | G | RB | BALL |
 | Camera | U / O turn, ; recentre | Mouse, R recentre | Q / E turn, W recentre | W / R turn, A recentre | Right stick | Drag right side |
 | Pause | Esc / P | Esc / P | Esc / P | Esc / P | Start | II |
@@ -66,6 +66,15 @@ and camera keys one row up, so nothing needs a stretch or the mouse.
 **Core loop:** skate and grind to string combos. Combos refill **BOOST** and charge **FUNK**.
 A full FUNK meter makes your next shot or dunk a guaranteed **+1 Funk Shot**. Land spins cleanly,
 because bailing drops the ball. Rails and kickers feed straight into air dunks.
+
+**Air tricks:** TRICK in the air picks from 23 tricks: grabs (indy, japan, stalefish, rocket…), styles (christ air,
+daffy, toe touch, Liu Kang), chained spins (360 → 540 → 720), flips, corks, mistys, barrel rolls and airflares, plus
+an around-the-world or sky hook if you're carrying the ball. What comes out depends on the situation: flips and corks
+need a big air, vert airs favour grabs, boosting favours rocket and superman, coming off a rail favours spins, and short
+hops get quick styles. It also depends on who you are. Each crew has its own repertoire and default grab, and each
+skater has a signature trick. Bruisers tuck tight and rarely flip, flashes flip more. Some skaters ride goofy, which
+mirrors their poses and spin direction. A trick you just did is rarely repeated straight away. Rotations are paced to
+the air time left, so they finish before you land.
 
 **Ball button:** hold it and the camera swings to the ball. A loose ball (rebound, pass, shot in flight), you skate
 to where it's going; an opponent with the ball, you skate to the spot between them and your rim, and within 3.5 m you

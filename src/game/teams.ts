@@ -1,5 +1,6 @@
 import { COLORS } from '../config';
 import type { Perk, SkaterDef, SkaterStats } from './skater';
+import { CREW_TRICKS, type TrickStyle } from './tricks';
 import type { Outfit } from './character';
 
 // Six original crews, one rooted at each court. Stats are multipliers around 1.0 and every
@@ -118,8 +119,31 @@ const LEAN: Record<string, Partial<SkaterStats>> = {
   kites: { shooting: 0.08, tricks: 0.02, defense: -0.06, handling: -0.04 },
   glory: { defense: 0.06, handling: 0.02, shooting: -0.02, speed: -0.06 },
 };
+// signature tricks, one per skater
+const SIGNATURE: Record<string, string> = {
+  KAZE: 'airflare', BOOMBOX: 'heelclick', MIKAN: 'spin', VOLT: 'cork', TORA: 'rocket', SUZU: 'barrel',
+  KON: 'backflip', DAIKO: 'kick', HOTARU: 'daffy', RAMUNE: 'indy', GEN: 'stalefish', MOMO: 'tail',
+  HAYATE: 'layout', KUMO: 'christ', SORA: 'spread', HINATA: 'japan', GENKI: 'toetouch', YUZU: 'mute',
+};
+const FLIPS = ['backflip', 'frontflip', 'layout', 'misty', 'cork', 'barrel', 'airflare'];
+function trickStyle(t: Team, m: SkaterDef): TrickStyle {
+  const crew = CREW_TRICKS[t.id] ?? { weights: {}, grab: 'mute' as const };
+  const weights = { ...crew.weights };
+  const hash = [...m.name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const role = m.role;
+  // bruisers tuck tight, rotate slower and prefer grabs; flashes flip more and move loose
+  for (const f of FLIPS) weights[f] = (weights[f] ?? 1) * (role === 'bruiser' ? 0.6 : role === 'flash' ? 1.35 : 1);
+  return {
+    weights, signature: SIGNATURE[m.name] ?? 'spin', grab: crew.grab,
+    mirror: hash % 3 === 0,
+    flair: role === 'flash' ? 0.85 : role === 'bruiser' ? 0.3 : 0.55,
+    tight: role === 'bruiser' ? 1.2 : role === 'flash' ? 0.9 : 1,
+    rotSpeed: (role === 'bruiser' ? 0.88 : role === 'flash' ? 1.12 : 1) * (0.95 + (hash % 10) / 100),
+  };
+}
 for (const t of TEAMS) {
   t.members.forEach((m, i) => {
+    m.tricks = trickStyle(t, m);
     m.stats = amplify(m.stats);
     for (const [k, v] of Object.entries(LEAN[t.id] ?? {})) m.stats[k as keyof SkaterStats] += v as number;
     m.perk = t.perk.id;

@@ -3,9 +3,10 @@ import { PHYS, HOOP, STYLE } from '../config';
 import { clamp, closestT, damp, dampAngle, hDist, hLen, wrapAngle } from '../core/math';
 import { Rail, QuarterPipe, WallPanel, Box } from '../world/collision';
 import { CharacterModel, Look } from './character';
-import type { AnimInput, Grab, GrindStyle } from './anim';
+import type { AnimInput, GrindStyle } from './anim';
 import { GameCtx, Intent, emptyIntent } from './types';
 import { toon } from '../render/toon';
+import { DEFAULT_STYLE, chooseTrick, trickById, type TrickStyle, type AirPose } from './tricks';
 import { blobShadowMaterial } from '../render/fx';
 
 export interface SkaterStats {
@@ -23,6 +24,8 @@ export type Perk = 'groove' | 'slipstream' | 'kitsune' | 'lockdown' | 'tailwind'
 
 export interface SkaterDef {
   name: string; look: Look; stats: SkaterStats; role: Role; perk?: Perk;
+  /** how this skater does air tricks (see tricks.ts) */
+  tricks?: TrickStyle;
 }
 
 export type SkaterState = 'skate' | 'air' | 'grind' | 'wall' | 'dunk' | 'hang' | 'stun';
@@ -98,7 +101,28 @@ export class Skater {
   };
   braking = false;
   pushing = 0;
-  grab: Grab = 'mute';
+  grab: AirPose = 'mute';
+  // trick rotation on three axes (spin y, flip x, roll z), paced so it completes before landing
+  flipTarget = 0;
+  roll = 0;
+  rollTarget = 0;
+  private rotRate = 15;
+  /** a trick pose is being held this air */
+  private posing = false;
+  private airTrickIds: string[] = [];
+  private airTrickPts = 0;
+  /** last few tricks (ids), so the next pick varies */
+  private recentTricks: string[] = [];
+  private leftRailAt = -99;
+  get style() { return this.def.tricks ?? DEFAULT_STYLE; }
+  private clearRot() { this.spin = this.spinTarget = 0; this.flip = this.flipTarget = 0; this.roll = this.rollTarget = 0; this.posing = false; }
+  /** biggest rotation still to go, radians */
+  private get rotLeft() { return Math.max(Math.abs(this.spinTarget - this.spin), Math.abs(this.flipTarget - this.flip), Math.abs(this.rollTarget - this.roll)); }
+  /** predicted seconds until landing on the ground below (ballistic) */
+  private airLeft(ctx: GameCtx) {
+    const g = PHYS.gravity, h = Math.max(0, this.pos.y - ctx.world.groundAt(this.pos.x, this.pos.z)), vy = this.vel.y;
+    return (vy + Math.sqrt(Math.max(0, vy * vy + 2 * g * h))) / g;
+  }
   grindStyle: GrindStyle = 'frontside';
   grindSide = 1;
   // wall ride
@@ -124,6 +148,7 @@ export class Skater {
 
   constructor(public def: SkaterDef, public team: number, public slot: number) {
     this.model = new CharacterModel(def.look);
+    this.model.animator.style = def.tricks ?? DEFAULT_STYLE;
     const sg = new THREE.PlaneGeometry(1.5, 1.5);
     sg.rotateX(-Math.PI / 2);
     this.shadow = new THREE.Mesh(sg, blobShadowMaterial(0.6));
@@ -149,7 +174,7 @@ export class Skater {
     this.shootT = -1;
     this.rail = null;
     this.stun = 0;
-    this.spin = this.spinTarget = 0;
+    this.clearRot();
   }
 
   // -------------------------------------------------------------------------
@@ -339,7 +364,7 @@ export class Skater {
         if (after > cap) { this.vel.x *= cap / after; this.vel.z *= cap / after; }
       }
       // tricks
-      if (canControl && it.trickPressed && !this.shooting) this.queueSpin(ctx);
+      if (canControl && it.trickPressed && !this.shooting) this.doTrick(ctx);
       if (this.boosting) { this.vel.x *= 1 + 0.4 * dt; this.vel.z *= 1 + 0.4 * dt; }
     }
 
@@ -528,7 +553,8 @@ export class Skater {
     if (this.state !== 'stun') this.state = 'air';
     this.airTricks = [];
     this.vertAir = false;
-    this.grab = (['mute', 'indy', 'tail', 'superman'] as Grab[])[Math.floor(Math.random() * 4)];
+    this.grab = this.style.grab;
+    this.airTrickIds = []; this.airTrickPts = 0; this.posing = false;
     // vert launch off a quarter pipe lip: send the skater straight up
     if (fromEdge && this.normal.y < 0.55 && this.vel.y > 2) {
       tmp.copy(this.pos).addScaledVector(this.normal, -0.3);
@@ -542,7 +568,7 @@ export class Skater {
         const hs = hLen(this.vel);
         this.vel.y = Math.sqrt(Math.max(4, speed * speed - hs * hs));
         this.vertAir = true;
-        this.grab = Math.random() < 0.6 ? 'indy' : 'mute';
+        this.grab = Math.random() < 0.6 ? this.style.grab : (['indy', 'mute', 'japan', 'stalefish'] as AirPose[])[Math.floor(Math.random() * 4)];
         this.spinTarget += Math.PI; // automatic 180 to face back into the bowl
         this.airTricks.push('VERT AIR');
       }
@@ -551,18 +577,17 @@ export class Skater {
 
   private land(ctx: GameCtx, impact: number) {
     this.grounded = true;
-    const unspun = Math.abs(this.spinTarget - this.spin);
+    const unspun = this.rotLeft;
     const air = this.airTime;
-    this.spin = 0;
-    this.spinTarget = 0;
-    this.flip = 0;
+    const trickPts = this.airTrickPts;
+    this.clearRot();
     if (this.state === 'stun') { /* stay stunned */ } else this.state = 'skate';
     if (this.vertAir) this.facing = wrapAngle(this.facing + Math.PI);
     if (unspun > 1.0 && this.stun <= 0) {
       // bailed mid-spin
       this.bail(ctx);
     } else if (this.stun <= 0) {
-      if (air > 0.55) this.addTrick(ctx, this.airTricks.length ? this.airTricks.join(' + ') : air > 1.2 ? 'BIG AIR' : 'AIR', Math.round(air * STYLE.airPerSec + this.airTricks.length * 60));
+      if (air > 0.55 || this.airTricks.length) this.addTrick(ctx, this.airTricks.length ? this.airTricks.join(' + ') : air > 1.2 ? 'BIG AIR' : 'AIR', Math.round(air * STYLE.airPerSec + this.airTricks.length * 60 + trickPts));
     }
     this.vertAir = false;
     this.model.animator.trigger('land', Math.max(impact, air * 6));
@@ -608,16 +633,42 @@ export class Skater {
     }
   }
 
-  private queueSpin(ctx: GameCtx) {
-    const remaining = Math.abs(this.spinTarget - this.spin);
-    if (remaining > Math.PI * 1.2) return; // one queued spin at a time
-    const dir = this.spinTarget >= this.spin ? 1 : -1;
-    this.spinTarget += dir * Math.PI * 2;
-    const total = Math.round(Math.abs(this.spinTarget) / Math.PI) * 180 - (this.vertAir ? 180 : 0);
-    const names = ['', '', '360', '540', '720', '900', '1080'];
-    const nm = names[Math.min(6, Math.round(total / 180))] || `${total}`;
-    this.airTricks = this.airTricks.filter((t) => !/^\d+$/.test(t) && !/SPIN/.test(t));
-    this.airTricks.push(`${nm} SPIN`);
+  /** TRICK pressed in the air: pick a trick for the context and this skater, and start it. */
+  private doTrick(ctx: GameCtx) {
+    if (this.rotLeft > Math.PI * 1.2) return; // one queued rotation at a time
+    const st = this.style;
+    const airLeft = this.airLeft(ctx);
+    const last = this.airTrickIds[this.airTrickIds.length - 1];
+    let t = chooseTrick(st, {
+      airLeft, vert: this.vertAir, boosting: this.boosting, offRail: ctx.time - this.leftRailAt < 0.7,
+      hasBall: this.hasBall(ctx), already: this.airTrickIds,
+    }, this.recentTricks);
+    // pressing again during a spin keeps spinning (360 -> 540 -> 720 ...)
+    if (last === 'spin' && this.rotLeft > 0.2 && airLeft > 0.4) t = trickById('spin');
+    if (!t) return;
+    const mir = st.mirror ? -1 : 1;
+    const spinDir = this.spinTarget !== this.spin ? Math.sign(this.spinTarget - this.spin) : mir;
+    this.spinTarget += spinDir * t.rot.spin * Math.PI * 2;
+    this.flipTarget += t.rot.flip * Math.PI * 2;
+    this.rollTarget += mir * t.rot.roll * Math.PI * 2;
+    if (t.rot.flip || t.rot.roll || t.rot.spin > 1) {
+      // pace the rotation to finish at ~80% of the air that's left
+      this.rotRate = THREE.MathUtils.clamp(this.rotLeft / Math.max(0.3, airLeft * 0.8), 6, 18) * st.rotSpeed;
+    } else this.rotRate = 15 * (this.perk === 'kitsune' ? 1.35 : 1) * st.rotSpeed;
+    if (t.id !== 'spin' || !this.posing) this.grab = t.id === 'spin' ? this.grab : t.pose;
+    this.posing = true;
+    let name = t.name;
+    if (t.id === 'spin') {
+      const total = Math.round(Math.abs(this.spinTarget) / Math.PI) * 180 - (this.vertAir ? 180 : 0);
+      const names = ['', '', '360', '540', '720', '900', '1080'];
+      name = `${names[Math.min(6, Math.round(total / 180))] || total} SPIN`;
+      this.airTricks = this.airTricks.filter((x) => !/SPIN$/.test(x));
+    }
+    this.airTricks.push(name);
+    this.airTrickIds.push(t.id);
+    this.airTrickPts += t.points * (this.perk === 'kitsune' ? 1.3 : 1);
+    this.recentTricks.push(t.id);
+    if (this.recentTricks.length > 4) this.recentTricks.shift();
     this.model.animator.trigger('trick');
     ctx.sfx('trick', this.pos);
   }
@@ -661,7 +712,7 @@ export class Skater {
     this.grindStyle = (['frontside', 'soul', 'royale'] as GrindStyle[])[Math.floor(Math.random() * 3)];
     this.model.animator.trigger('grindOn');
     // landing on a rail mid-spin is fine: clear the spin
-    this.spin = this.spinTarget = 0;
+    this.clearRot();
     if (this.airTricks.length) this.addTrick(ctx, this.airTricks.join(' + '), 60 * this.airTricks.length);
     this.airTricks = [];
     ctx.sfx('grindStart', this.pos);
@@ -708,6 +759,7 @@ export class Skater {
       this.jumpBuffer = 0;
       this.rail = null;
       this.lastRail = r;
+      this.leftRailAt = ctx.time;
       this.railCd = 0.45;
       this.state = 'air';
       this.grounded = false;
@@ -746,7 +798,7 @@ export class Skater {
         this.wallTime = 0;
         if (w.axis === 'x') this.vel.z = 0; else this.vel.x = 0;
         this.vel.y = Math.max(this.vel.y, 1.2);
-        this.spin = this.spinTarget = 0;
+        this.clearRot();
         this.model.animator.trigger('grindOn');
         ctx.sfx('grindStart', this.pos);
         return;
@@ -847,7 +899,7 @@ export class Skater {
     this.dunkStart = ctx.time;
     const spinny = this.spinTarget !== this.spin;
     this.dunkName = name ? name : fromRail ? 'RAIL JAM' : spinny ? '360 JAM' : wasAir ? (this.vertAir ? 'SKY SLAM' : 'TOMAHAWK') : Math.random() < 0.5 ? 'WINDMILL' : 'POWER DUNK';
-    this.spin = 0;
+    this.spin = 0; this.flip = this.flipTarget = 0; this.roll = this.rollTarget = 0; this.posing = false;
     this.spinTarget = this.dunkName === '360 JAM' || this.dunkName === 'WINDMILL' ? Math.PI * 2 : 0;
     ctx.sfx('dunkStart', this.pos);
   }
@@ -872,7 +924,7 @@ export class Skater {
       this.state = 'hang';
       this.hangT = 0;
       this.vel.set(0, 0, 0);
-      this.spin = this.spinTarget = 0;
+      this.clearRot();
     }
   }
 
@@ -963,10 +1015,13 @@ export class Skater {
     const m = this.model;
     m.root.position.copy(this.pos);
     // spin toward target
-    if (this.spin !== this.spinTarget) {
-      const rate = 15 * (this.perk === 'kitsune' ? 1.35 : 1) * dt;
-      const d = this.spinTarget - this.spin;
-      this.spin += Math.sign(d) * Math.min(Math.abs(d), rate);
+    const left = this.rotLeft;
+    if (left > 0) {
+      // all axes advance together so combined tricks (corks, mistys) finish at once
+      const k = Math.min(1, (this.rotRate * dt) / left);
+      this.spin += (this.spinTarget - this.spin) * k;
+      this.flip += (this.flipTarget - this.flip) * k;
+      this.roll += (this.rollTarget - this.roll) * k;
     }
     m.root.rotation.y = this.facing;
     // tilt with surface normal on ramps
@@ -991,7 +1046,7 @@ export class Skater {
     a.grounded = this.grounded;
     a.shootCharge = this.shooting ? clamp(this.shootT / SHOT_METER, 0, 1.2) : -1;
     a.hasBall = this.hasBall(ctx);
-    a.spinning = Math.abs(this.spinTarget - this.spin) > 0.3;
+    a.spinning = this.rotLeft > 0.3;
     a.vert = this.vertAir;
     a.guard = !!this.guard && this.state === 'skate';
     a.grab = this.grab;
@@ -1007,6 +1062,8 @@ export class Skater {
     a.hangT = this.hangT;
     a.spin = this.spin;
     a.flip = this.flip;
+    a.roll = this.roll;
+    a.posing = this.posing && !this.grounded;
     // look at the ball, or the rim when we have it
     const look = a.hasBall ? ctx.attackHoop(this.team).rim : ctx.ball.pos;
     a.lookYaw = wrapAngle(Math.atan2(look.x - this.pos.x, look.z - this.pos.z) - this.facing);
