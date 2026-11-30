@@ -499,12 +499,15 @@ function settingsMenu(back: () => void) {
   };
   const cyc = (k: keyof Settings, n: number) => (d: number) => { (settings[k] as number) = ((settings[k] as number) + d + n) % n; apply(); };
   const vol = (k: 'music' | 'sfx') => (d: number) => { settings[k] = Math.max(0, Math.min(10, settings[k] + d)); apply(); };
+  // live preview of the selected keyboard layout beside the options
+  const showKeys = () => { const el = menu.root.querySelector('.mextra'); if (el) el.innerHTML = `<div class="setkeys">${keyboardDiagram(input.layout)}</div>`; };
   menu.show({
-    title: 'SETTINGS', back: () => { apply(); back(); },
+    title: 'SETTINGS', back: () => { apply(); back(); }, cls: 'settings',
+    html: `<div class="setkeys">${keyboardDiagram(input.layout)}</div>`,
     items: [
       { label: 'GRAPHICS', value: () => QUALITY[settings.quality], change: cyc('quality', QUALITY.length) },
       { label: 'DIFFICULTY', value: () => DIFF[settings.difficulty], change: cyc('difficulty', DIFF.length) },
-      { label: 'KEYBOARD', value: () => LAYOUTS[settings.keys].name, change: (d: number) => setLayout(settings.keys + d) },
+      { label: 'KEYBOARD', value: () => LAYOUTS[settings.keys].name, change: (d: number) => { setLayout(settings.keys + d); showKeys(); } },
       { label: 'GAME SPEED', value: () => SPEEDS[settings.speed][0], change: cyc('speed', SPEEDS.length) },
       { label: 'REPLAYS', value: () => REPLAYS[settings.replays], change: cyc('replays', REPLAYS.length) },
       { label: 'MATCH LENGTH', value: () => `${LENGTHS[settings.length] / 60} MIN`, change: cyc('length', LENGTHS.length) },

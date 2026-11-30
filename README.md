@@ -40,7 +40,8 @@ frames, or torsos inside solid geometry in more than 1% of frames (both are prin
 
 ## Controls
 
-Four keyboard layouts (**Settings → KEYBOARD**, or cycle them on the How To Play screen, which redraws its keyboard
+Four keyboard layouts, chosen in **Settings → KEYBOARD** (a live keyboard diagram beside the options shows the
+selected layout; they can also be cycled on the How To Play screen, which redraws its keyboard
 diagram and table for the one you pick). In every layout Enter confirms, Esc pauses / backs out and the arrow keys
 work in menus.
 
