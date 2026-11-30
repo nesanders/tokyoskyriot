@@ -13,17 +13,80 @@ export interface Frame {
 const ACTIONS: Action[] = ['jump', 'shoot', 'pass', 'steal', 'boost', 'trick', 'pause', 'confirm', 'back', 'camReset'];
 const blank = (): Record<Action, boolean> => Object.fromEntries(ACTIONS.map((a) => [a, false])) as Record<Action, boolean>;
 
-// One QWERTY layout, split by hand. Left hand: WASD skate, Space jump, Shift boost, Q trick,
-// E steal, R recentre (mouse looks, left click shoots/blocks, right click passes). Right hand, for
-// keyboard-only play: J shoot/block, K pass, L steal, ; boost, U trick, I jump, O recentre.
-export const KEYMAP: Record<string, Action[]> = {
-  Space: ['jump', 'confirm'],
-  ShiftLeft: ['boost'], KeyQ: ['trick'], KeyE: ['steal'], KeyR: ['camReset'],
-  KeyJ: ['shoot'], KeyK: ['pass'], KeyL: ['steal'], Semicolon: ['boost'],
-  KeyU: ['trick'], KeyI: ['jump'], KeyO: ['camReset'],
-  Escape: ['pause', 'back'], KeyP: ['pause'],
-  Enter: ['confirm'], Backspace: ['back'],
-};
+// ---------------------------------------------------------------------------
+// Keyboard layouts (Settings > KEYBOARD). Every layout also keeps Enter = confirm, Esc = pause/back,
+// Backspace = back, and the arrow keys for menu navigation.
+// ---------------------------------------------------------------------------
+
+/** keyboard-only camera turning (for layouts without the mouse) */
+export type CamKey = 'camLeft' | 'camRight';
+export interface KeyLayout {
+  id: string; name: string; blurb: string;
+  move: { up: string[]; down: string[]; left: string[]; right: string[] };
+  keys: Record<string, (Action | CamKey)[]>;
+  /** mouse look + left click shoot / right click pass */
+  mouse: boolean;
+}
+
+export const LAYOUTS: KeyLayout[] = [
+  {
+    id: 'twohand', name: 'TWO-HAND', mouse: false,
+    blurb: 'Both hands on the keys. Left: WASD skate, Space jump, Shift boost. Right: J shoot / block, K pass, L steal, I trick, U / O turn the camera, ; recentre.',
+    move: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
+    keys: {
+      Space: ['jump', 'confirm'], ShiftLeft: ['boost'],
+      KeyJ: ['shoot'], KeyK: ['pass'], KeyL: ['steal'], KeyI: ['trick'],
+      KeyU: ['camLeft'], KeyO: ['camRight'], Semicolon: ['camReset'], KeyP: ['pause'],
+    },
+  },
+  {
+    id: 'mouse', name: 'KEYS + MOUSE', mouse: true,
+    blurb: 'Left hand on WASD, right hand on the mouse. Space jump, Shift boost, Q trick, E steal, R recentre; mouse looks, left click shoots / blocks, right click passes.',
+    move: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'] },
+    keys: {
+      Space: ['jump', 'confirm'], ShiftLeft: ['boost'], KeyQ: ['trick'], KeyE: ['steal'], KeyR: ['camReset'],
+      KeyF: ['shoot'], KeyC: ['pass'], KeyP: ['pause'],
+    },
+  },
+  {
+    id: 'arrows', name: 'ARROWS', mouse: false,
+    blurb: 'Classic arcade. Right hand on the arrow keys; left hand: Z shoot / block, X pass, C steal, A trick, Space jump, Shift boost, Q / E turn the camera, W recentre.',
+    move: { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'] },
+    keys: {
+      KeyZ: ['shoot'], KeyX: ['pass'], KeyC: ['steal'], KeyA: ['trick'], Space: ['jump', 'confirm'], ShiftLeft: ['boost'],
+      KeyQ: ['camLeft'], KeyE: ['camRight'], KeyW: ['camReset'], KeyP: ['pause'],
+    },
+  },
+  {
+    id: 'lefty', name: 'LEFTY', mouse: false,
+    blurb: 'Mirrored two-hand. Right hand: IJKL skate, right Shift boost, Enter or Space jump. Left: F shoot / block, D pass, S steal, E trick, W / R turn the camera, A recentre.',
+    move: { up: ['KeyI'], down: ['KeyK'], left: ['KeyJ'], right: ['KeyL'] },
+    keys: {
+      Space: ['jump', 'confirm'], ShiftRight: ['boost'], Quote: ['jump'],
+      KeyF: ['shoot'], KeyD: ['pass'], KeyS: ['steal'], KeyE: ['trick'],
+      KeyW: ['camLeft'], KeyR: ['camRight'], KeyA: ['camReset'], KeyP: ['pause'],
+    },
+  },
+];
+const ALWAYS: Record<string, Action[]> = { Escape: ['pause', 'back'], Enter: ['confirm'], Backspace: ['back'] };
+
+/** Human-readable name for a key code. */
+export function keyLabel(code: string): string {
+  const named: Record<string, string> = {
+    Space: 'SPACE', ShiftLeft: 'SHIFT', ShiftRight: 'R-SHIFT', Semicolon: ';', Quote: "'", Enter: 'ENTER', Escape: 'ESC',
+    ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Backspace: 'BKSP',
+  };
+  return named[code] ?? code.replace(/^Key/, '').replace(/^Digit/, '');
+}
+
+/** The keys bound to an action (or camera turn) in a layout, as labels. */
+export function keysFor(layout: KeyLayout, act: Action | CamKey | 'move'): string[] {
+  if (act === 'move') {
+    const m = layout.move;
+    return [m.up[0], m.left[0], m.down[0], m.right[0]].map(keyLabel);
+  }
+  return Object.entries(layout.keys).filter(([, a]) => a.includes(act)).map(([k]) => keyLabel(k));
+}
 
 export type Device = 'keyboard' | 'gamepad' | 'touch';
 
@@ -41,6 +104,8 @@ export class Input {
   private touchCam = { x: 0, y: 0 };
   private touchBtns = new Set<Action>();
   pointerLocked = false;
+  layout: KeyLayout = LAYOUTS[0];
+  private lastPoll = performance.now();
   mouseSensitivity = 0.0028;
   invertY = false;
   touchUI: HTMLElement | null = null;
@@ -87,11 +152,19 @@ export class Input {
     let mx = 0, my = 0;
     const k = new Set([...this.keys, ...this.taps]);
     this.taps.clear();
-    if (k.has('KeyW') || k.has('ArrowUp')) my += 1;
-    if (k.has('KeyS') || k.has('ArrowDown')) my -= 1;
-    if (k.has('KeyD') || k.has('ArrowRight')) mx += 1;
-    if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
-    for (const code of k) for (const a of KEYMAP[code] ?? []) down[a] = true;
+    const L = this.layout, any = (codes: string[]) => codes.some((c) => k.has(c));
+    // the arrow keys always steer too (menus, and a fallback for every layout)
+    if (any(L.move.up) || k.has('ArrowUp')) my += 1;
+    if (any(L.move.down) || k.has('ArrowDown')) my -= 1;
+    if (any(L.move.right) || k.has('ArrowRight')) mx += 1;
+    if (any(L.move.left) || k.has('ArrowLeft')) mx -= 1;
+    let camTurn = 0;
+    for (const code of k) {
+      for (const a of L.keys[code] ?? []) {
+        if (a === 'camLeft') camTurn -= 1; else if (a === 'camRight') camTurn += 1; else down[a] = true;
+      }
+      for (const a of ALWAYS[code] ?? []) down[a] = true;
+    }
     const mb = new Set([...this.mouseBtn, ...this.mouseTaps]);
     this.mouseTaps.clear();
     if (mb.has(0) && this.pointerLocked) down.shoot = true;
@@ -99,6 +172,10 @@ export class Input {
     if (mb.has(1)) down.steal = true;
     let cx = this.mouseDX * this.mouseSensitivity;
     let cy = this.mouseDY * this.mouseSensitivity * (this.invertY ? -1 : 1);
+    // keyboard camera turning: ~2 rad/s
+    const now = performance.now(), pdt = Math.min(0.1, (now - this.lastPoll) / 1000);
+    this.lastPoll = now;
+    cx += camTurn * 2.0 * pdt;
     this.mouseDX = this.mouseDY = 0;
 
     // gamepad (standard mapping)

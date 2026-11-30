@@ -40,21 +40,24 @@ frames, or torsos inside solid geometry in more than 1% of frames (both are prin
 
 ## Controls
 
-The keyboard layout is split by hand. Play **left hand + mouse**, or **both hands on the keyboard**
-(left hand skates on WASD, right hand handles the ball on J K L). Every action has one key per hand.
+Four keyboard layouts (**Settings → KEYBOARD**, or cycle them on the How To Play screen, which redraws its keyboard
+diagram and table for the one you pick). In every layout Enter confirms, Esc pauses / backs out and the arrow keys
+work in menus.
 
-| Action | Left hand (+ mouse) | Right hand (keys only) | Gamepad | Touch |
-|---|---|---|---|---|
-| Skate | W A S D | (left hand on W A S D) | Left stick | Drag on the left side |
-| Camera | Mouse (click to lock), R recentres | O recentres | Right stick | Drag on the right side |
-| Jump / ollie | Space | I (or Space) | A | JUMP |
-| Shoot (hold, release on the line) / dunk near the rim | Left click | J | X | SHOOT |
-| **Block** (the shoot button when you don't have the ball) | Left click | J | X | BLOCK |
-| Pass (aims with the stick) / call for the ball | Right click | K | B | PASS |
-| Steal | E | L | Y | STEAL |
-| Boost (ram the ball carrier to body-check) | Left Shift | ; | LT / RT | BOOST |
-| Air trick (spin) | Q | U | LB / RB | TRICK |
-| Pause | Esc | P | Start | II |
+| Action | **Two-hand** (default) | **Keys + mouse** | **Arrows** | **Lefty** | Gamepad | Touch |
+|---|---|---|---|---|---|---|
+| Skate | W A S D | W A S D | ← ↑ ↓ → | I J K L | Left stick | Drag left side |
+| Jump / ollie | Space | Space | Space | Space / ' | A | JUMP |
+| Shoot / dunk · **block** without the ball | J | Left click / F | Z | F | X | SHOOT |
+| Pass / call for the ball | K | Right click / C | X | D | B | PASS |
+| Steal | L | E | C | S | Y | STEAL |
+| Boost (ram the carrier to body-check) | Left Shift | Left Shift | Left Shift | Right Shift | LT / RT | BOOST |
+| Air trick (spin) | I | Q | A | E | LB / RB | TRICK |
+| Camera | U / O turn, ; recentre | Mouse, R recentre | Q / E turn, W recentre | W / R turn, A recentre | Right stick | Drag right side |
+| Pause | Esc / P | Esc / P | Esc / P | Esc / P | Start | II |
+
+**Two-hand** keeps the left hand on WASD + Space + Shift and the right hand on the J K L home row, with the trick
+and camera keys one row up, so nothing needs a stretch or the mouse.
 
 ![How To Play: keyboard diagram](docs/screenshots/controls.jpg)
 
@@ -160,7 +163,7 @@ face and shadow, the ball, moving hazards) rather than re-simulating, since the 
 
 **Photo mode** (pause menu): a free camera over the frozen match. WASD to fly, mouse to look (click to lock), Space /
 Shift up and down, E / Q or the wheel to zoom, K to cycle filters (Manga, Film, Vivid, Neon Night), H to show the
-gameplay markers, Z / X to scrub back and forward through the last few seconds (or through the replay, if you
+gameplay markers, `,` / `.` to scrub back and forward through the last few seconds (or through the replay, if you
 paused during one) to catch the exact moment, R to reset, J or click to save a PNG (without the HUD), Esc to go back. Gamepad and touch work too.
 
 ## Readability

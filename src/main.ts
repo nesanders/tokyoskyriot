@@ -3,7 +3,7 @@ import '@fontsource/permanent-marker';
 import '@fontsource/rubik-mono-one';
 import './style.css';
 import * as THREE from 'three';
-import { Input } from './core/input';
+import { Input, LAYOUTS, keysFor, type KeyLayout } from './core/input';
 import { ARENAS, getArena, arenaKey } from './world/arenas';
 import type { Arena } from './world/kit';
 import { Game, Mode } from './game/game';
@@ -28,12 +28,12 @@ import { GAME_TITLE, GAME_SUBTITLE, MATCH, COLORS } from './config';
 // ---------------------------------------------------------------------------
 // settings
 // ---------------------------------------------------------------------------
-interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; replays: number; speed: number; arena?: string; team?: string; rival?: string; }
+interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; replays: number; speed: number; keys: number; arena?: string; team?: string; rival?: string; }
 const QUALITY = ['AUTO', 'LOW', 'MEDIUM', 'HIGH'];
 // AUTO = MEDIUM effects with dynamic resolution
 const DIFF = ['CHILL', 'STREET', 'LEGEND'];
 const LENGTHS = [120, 180, 300];
-const defaults: Settings = { quality: 0, music: 8, sfx: 9, invertY: false, difficulty: 1, length: 1, replays: 0, speed: 1 };
+const defaults: Settings = { quality: 0, music: 8, sfx: 9, invertY: false, difficulty: 1, length: 1, replays: 0, speed: 1, keys: 0 };
 const SPEEDS = [['SLOW', 0.7], ['NORMAL', 0.8], ['FAST', 1.0]] as const;
 const REPLAYS = ['HIGHLIGHTS', 'ALL', 'OFF'] as const;
 function loadSettings(): Settings {
@@ -70,6 +70,7 @@ app.appendChild(overlay.canvas);
 const hud = new HUD(app);
 const menu = new Menu(app);
 const input = new Input(renderer.domElement);
+input.layout = LAYOUTS[settings.keys] ?? LAYOUTS[0];
 input.invertY = settings.invertY;
 const touch = new TouchControls(app, input);
 
@@ -411,33 +412,50 @@ function mainMenu() {
   });
 }
 
-// QWERTY diagram: left-hand keys in cyan, right-hand keys in pink
+// QWERTY diagram for the selected layout: keys under the left hand in cyan, right hand in pink
+const ACT_LABEL: Record<string, string> = { jump: 'JUMP', shoot: 'SHOOT', pass: 'PASS', steal: 'STEAL', boost: 'BOOST', trick: 'TRICK', camReset: 'CAM', camLeft: 'CAM ◀', camRight: 'CAM ▶', pause: 'PAUSE' };
 const KB_ROWS: [string, string][][] = [
-  [['Q', 'L:TRICK'], ['W', 'L:SKATE'], ['E', 'L:STEAL'], ['R', 'L:CAM'], ['T', ''], ['Y', ''], ['U', 'R:TRICK'], ['I', 'R:JUMP'], ['O', 'R:CAM'], ['P', 'PAUSE']],
-  [['A', 'L:SKATE'], ['S', 'L:SKATE'], ['D', 'L:SKATE'], ['F', ''], ['G', ''], ['H', ''], ['J', 'R:SHOOT'], ['K', 'R:PASS'], ['L', 'R:STEAL'], [';', 'R:BOOST']],
-  [['⇧', 'L:BOOST'], ['Z', ''], ['X', ''], ['C', ''], ['V', ''], ['B', ''], ['N', ''], ['M', ''], [',', ''], ['.', '']],
+  'QWERTYUIOP'.split('').map((c) => [c, 'Key' + c]),
+  [...'ASDFGHJKL'.split('').map((c): [string, string] => [c, 'Key' + c]), [';', 'Semicolon'], ["'", 'Quote']],
+  [['⇧', 'ShiftLeft'], ...'ZXCVBNM'.split('').map((c): [string, string] => [c, 'Key' + c]), [',', 'Comma'], ['.', 'Period'], ['⇧', 'ShiftRight']],
 ];
-const keyboardDiagram = () => '<div class="kbd">' + KB_ROWS.map((row, r) => `<div class="kr" style="--o:${[0, 0.35, 0.1][r]}">` + row.map(([k, f]) => {
-  const [hand, fn] = f.includes(':') ? f.split(':') : ['', f];
-  return `<div class="k ${hand === 'L' ? 'kl' : hand === 'R' ? 'kr2' : fn ? 'kx' : ''}"><b>${k}</b>${fn ? `<i>${fn}</i>` : ''}</div>`;
-}).join('') + '</div>').join('') + '<div class="kr" style="--o:2.2"><div class="k kl kb ks"><b>SPACE</b><i>JUMP</i></div></div></div>'
-  + '<div class="kleg"><span class="kl">LEFT HAND</span> + mouse: look, left click shoot / block, right click pass · '
-  + '<span class="kr2">RIGHT HAND</span> for keyboard-only play</div>';
+const RIGHT_HALF = new Set(['KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'Quote', 'KeyN', 'KeyM', 'Comma', 'Period', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+function keyFn(L: KeyLayout, code: string) {
+  const m = L.move;
+  if ([...m.up, ...m.down, ...m.left, ...m.right].includes(code)) return 'SKATE';
+  const acts = (L.keys[code] ?? []).filter((a) => a !== 'confirm');
+  return acts.map((a) => ACT_LABEL[a] ?? '').join('/');
+}
+function keyboardDiagram(L: KeyLayout) {
+  const cell = (label: string, code: string, cls = '') => {
+    const fn = keyFn(L, code);
+    const hand = !fn ? '' : RIGHT_HALF.has(code) ? 'kr2' : 'kl';
+    return `<div class="k ${hand} ${cls}"><b>${label}</b>${fn ? `<i>${fn}</i>` : ''}</div>`;
+  };
+  const rows = KB_ROWS.map((row, r) => `<div class="kr" style="--o:${[0, 0.35, 0.1][r]}">` + row.map(([lb, code]) => cell(lb, code)).join('') + '</div>').join('');
+  const space = `<div class="kr" style="--o:2.2">${cell('SPACE', 'Space', 'ks')}</div>`;
+  const arrows = L.move.up.includes('ArrowUp')
+    ? `<div class="kr arrows" style="--o:8.3">${cell('↑', 'ArrowUp')}</div><div class="kr arrows" style="--o:7.3">${cell('←', 'ArrowLeft')}${cell('↓', 'ArrowDown')}${cell('→', 'ArrowRight')}</div>` : '';
+  const mouse = L.mouse ? ' · <span class="kr2">MOUSE</span>: look (click to lock), left click shoot / block, right click pass' : '';
+  return `<div class="kbd">${rows}${space}${arrows}</div><div class="kleg"><b>${L.name}</b>: ${L.blurb}${mouse}</div>`;
+}
 
-const CONTROLS = `
-${keyboardDiagram()}
+function controlsHtml(L: KeyLayout) {
+  const k = (a: Parameters<typeof keysFor>[1], extra = '') => [...keysFor(L, a), ...(extra ? [extra] : [])].join(' / ') || '—';
+  const cam = L.mouse ? `Mouse (click to lock) · ${k('camReset')} recentre` : `${k('camLeft')} / ${k('camRight')} turn · ${k('camReset')} recentre`;
+  return `${keyboardDiagram(L)}
 <table class="ctrl">
-<tr><th></th><th>LEFT HAND (+ MOUSE)</th><th>RIGHT HAND (KEYS ONLY)</th><th>GAMEPAD</th><th>TOUCH</th></tr>
-<tr><td>Skate</td><td>W A S D</td><td>(left hand on W A S D)</td><td>Left stick</td><td>Left side drag</td></tr>
-<tr><td>Camera</td><td>Mouse (click to lock) · R recentre</td><td>O recentre</td><td>Right stick · L3/R3</td><td>Right side drag</td></tr>
-<tr><td>Jump / ollie</td><td>Space</td><td>I (or Space)</td><td>A</td><td>JUMP</td></tr>
-<tr><td>Shoot (hold, release at the line) · Dunk near rim</td><td>Left click</td><td>J</td><td>X</td><td>SHOOT</td></tr>
-<tr><td><b>Block</b> (shoot button without the ball)</td><td>Left click</td><td>J</td><td>X</td><td>BLOCK</td></tr>
-<tr><td>Pass (aim with stick) · Call for ball</td><td>Right click</td><td>K</td><td>B</td><td>PASS</td></tr>
-<tr><td>Steal · Swipe</td><td>E</td><td>L</td><td>Y</td><td>STEAL</td></tr>
-<tr><td>Boost (ram the carrier to body check)</td><td>Left Shift</td><td>;</td><td>LT / RT</td><td>BOOST</td></tr>
-<tr><td>Air trick (spin)</td><td>Q</td><td>U</td><td>LB / RB</td><td>TRICK</td></tr>
-<tr><td>Pause</td><td>Esc</td><td>P</td><td>Start</td><td>II</td></tr>
+<tr><th></th><th>KEYBOARD (${L.name})</th><th>GAMEPAD</th><th>TOUCH</th></tr>
+<tr><td>Skate</td><td>${k('move')}</td><td>Left stick</td><td>Left side drag</td></tr>
+<tr><td>Camera</td><td>${cam}</td><td>Right stick · L3/R3</td><td>Right side drag</td></tr>
+<tr><td>Jump / ollie</td><td>${k('jump')}</td><td>A</td><td>JUMP</td></tr>
+<tr><td>Shoot (hold, release at the line) · Dunk near rim</td><td>${k('shoot', L.mouse ? 'left click' : '')}</td><td>X</td><td>SHOOT</td></tr>
+<tr><td><b>Block</b> (shoot button without the ball)</td><td>${k('shoot', L.mouse ? 'left click' : '')}</td><td>X</td><td>BLOCK</td></tr>
+<tr><td>Pass (aim with stick) · Call for ball</td><td>${k('pass', L.mouse ? 'right click' : '')}</td><td>B</td><td>PASS</td></tr>
+<tr><td>Steal · Swipe</td><td>${k('steal')}</td><td>Y</td><td>STEAL</td></tr>
+<tr><td>Boost (ram the carrier to body check)</td><td>${k('boost')}</td><td>LT / RT</td><td>BOOST</td></tr>
+<tr><td>Air trick (spin)</td><td>${k('trick')}</td><td>LB / RB</td><td>TRICK</td></tr>
+<tr><td>Pause</td><td>${k('pause', 'ESC')}</td><td>Start</td><td>II</td></tr>
 </table>
 <div class="tips">
 <b>Score:</b> hold SHOOT and release on the line. Near the rim, SHOOT dunks. Fly at the rim and a teammate lobs an <b>ALLEY-OOP</b> (3 pts).<br/>
@@ -449,9 +467,24 @@ ${keyboardDiagram()}
 <b>Too fast?</b> Settings → GAME SPEED (Slow / Normal / Fast).<br/>
 <b>Replays &amp; photos:</b> highlights get an instant replay (any button skips; Settings → REPLAYS). Pause → <b>PHOTO MODE</b> for a free camera, filters and PNG snapshots.
 </div>`;
+}
 
 function howTo(back: () => void) {
-  menu.show({ title: 'HOW TO PLAY', items: [{ label: 'BACK', action: back }], html: CONTROLS, back, cls: 'wide' });
+  const show = (startAt: number) => menu.show({
+    title: 'HOW TO PLAY', back, cls: 'wide', startAt,
+    items: [
+      { label: 'KEYBOARD', value: () => LAYOUTS[settings.keys].name, change: (d: number) => { setLayout(settings.keys + d); show(0); } },
+      { label: 'BACK', action: back },
+    ],
+    html: controlsHtml(input.layout),
+  });
+  show(1);
+}
+
+function setLayout(i: number) {
+  settings.keys = (i + LAYOUTS.length) % LAYOUTS.length;
+  input.layout = LAYOUTS[settings.keys];
+  saveSettings(settings);
 }
 
 function settingsMenu(back: () => void) {
@@ -471,6 +504,7 @@ function settingsMenu(back: () => void) {
     items: [
       { label: 'GRAPHICS', value: () => QUALITY[settings.quality], change: cyc('quality', QUALITY.length) },
       { label: 'DIFFICULTY', value: () => DIFF[settings.difficulty], change: cyc('difficulty', DIFF.length) },
+      { label: 'KEYBOARD', value: () => LAYOUTS[settings.keys].name, change: (d: number) => setLayout(settings.keys + d) },
       { label: 'GAME SPEED', value: () => SPEEDS[settings.speed][0], change: cyc('speed', SPEEDS.length) },
       { label: 'REPLAYS', value: () => REPLAYS[settings.replays], change: cyc('replays', REPLAYS.length) },
       { label: 'MATCH LENGTH', value: () => `${LENGTHS[settings.length] / 60} MIN`, change: cyc('length', LENGTHS.length) },
@@ -501,9 +535,13 @@ const photoHelp = () => {
     ? 'L-stick move · R-stick look · A / RT up · LT down · Y / LB zoom · X snap · B filter · Start back'
     : d === 'touch'
       ? 'drag to look · stick to move · JUMP/BOOST up/down · STEAL/TRICK zoom · SHOOT snap · PASS filter · II back'
-      : 'WASD move · mouse look (click) · SPACE / SHIFT up / down · E / Q or wheel zoom · Z / X scrub · J or click SNAP · K filter · H markers · R reset · ESC back';
+      : (() => {
+        const L = input.layout, k = (a: Parameters<typeof keysFor>[1]) => keysFor(L, a).join('/');
+        const look = L.mouse ? 'mouse look (click)' : `${k('camLeft')} / ${k('camRight')} or mouse look`;
+        return `${k('move')} move · ${look} · ${k('jump')} / ${k('boost')} up / down · ${k('steal')} / ${k('trick')} or wheel zoom · , / . scrub · ${k('shoot')}${L.mouse ? ' or click' : ''} SNAP · ${k('pass')} filter · H markers · ${k('camReset')} reset · ESC back`;
+      })();
   const tl = photo.scrub && game
-    ? `<span class="ptl"><i>${d === 'keyboard' ? 'Z' : ''}</i><em><u style="left:${(100 * (game.replay.t - game.replay.t0) / Math.max(0.01, game.replay.t1 - game.replay.t0)).toFixed(1)}%"></u></em><i>${d === 'keyboard' ? 'X' : ''}</i>${(game.replay.t - game.replay.t1).toFixed(1)}s</span>`
+    ? `<span class="ptl"><i>${d === 'keyboard' ? ',' : ''}</i><em><u style="left:${(100 * (game.replay.t - game.replay.t0) / Math.max(0.01, game.replay.t1 - game.replay.t0)).toFixed(1)}%"></u></em><i>${d === 'keyboard' ? '.' : ''}</i>${(game.replay.t - game.replay.t1).toFixed(1)}s</span>`
     : '';
   photoBar.innerHTML = `<b>PHOTO MODE</b><span class="pf">${FILTERS[post.filter]}</span>${tl}<span class="pk">${keys}</span>`;
 };
@@ -577,9 +615,9 @@ function updatePhoto(dt: number, f: typeof input.frame) {
   if (f.pressed.shoot) snapPhoto();
   if (f.pressed.pass) { post.filter = (post.filter + 1) % FILTERS.length; photoHelp(); }
   if (f.pressed.camReset) { photo.pos.copy(photo.start); photo.yaw = photo.startYaw; photo.pitch = photo.startPitch; photo.fov = photo.saved.fov; }
-  // replay timeline: Z / X scrub back and forward through the last few seconds
+  // replay timeline: , / . scrub back and forward through the last few seconds
   if (photo.scrub) {
-    const dir = (photoKeys.has('KeyX') ? 1 : 0) - (photoKeys.has('KeyZ') ? 1 : 0);
+    const dir = (photoKeys.has('Period') ? 1 : 0) - (photoKeys.has('Comma') ? 1 : 0);
     if (dir) { game.replay.seek(game.replay.t + dir * dt * 1.2); photoHelp(); }
   }
   // look
@@ -772,7 +810,7 @@ function step(now: number) {
       let n = 0;
       while (acc >= STEP && n < 4) { game.update(STEP); acc -= STEP; n++; input.consumeEdges(); }
       if (input.lastDevice === 'touch') touch.setShootLabel(game.ball.owner === game.human);
-      if (!game.paused) coach.update(n * STEP, game, input.lastDevice);
+      if (!game.paused) coach.update(n * STEP, game, input.lastDevice, input.layout);
       if (acc > STEP * 4) acc = 0;
     }
     game.sync(dt);
@@ -815,4 +853,4 @@ requestAnimationFrame(frame);
 void init();
 
 // debug handle for testing in the console
-(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena, crewMenu, get currentArena() { return arena; }, debugView, lineup, get lineupModels() { return [...lineupModels.values()].flat(); }, results, roadTripMenu, tick: step, coach, quitToMenu };
+(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena, crewMenu, get currentArena() { return arena; }, input, LAYOUTS, debugView, lineup, get lineupModels() { return [...lineupModels.values()].flat(); }, results, roadTripMenu, tick: step, coach, quitToMenu };
