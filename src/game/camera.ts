@@ -95,7 +95,7 @@ export class ChaseCamera {
       if (this.shakeT <= 0) this.shakeAmp = 0;
     }
     this.cam.lookAt(this.look);
-    const fov = 62 + this.fovKick * 8;
+    const fov = 62 + this.fovKick * 5;
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = damp(this.cam.fov, fov, 6, dt); this.cam.updateProjectionMatrix(); }
   }
 

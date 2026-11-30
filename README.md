@@ -137,6 +137,18 @@ counts how many crews have finished a trip. The logic is in `src/game/roadtrip.t
 - **One hazard or gimmick per court** (Skydeck's patrol drones, Canal's geyser and barges, Shrine's on-beat taiko and parade float,
   Shotengai's delivery truck, Cloudreach's wind gusts and sky-skiff, Daybreak's delivery van)
 
+## Game speed
+
+The simulation runs on a scaled clock: **Settings → GAME SPEED**: Slow (0.7×), Normal (0.8×, default) or Fast
+(1.0×, the original tuning). Movement, gravity, the ball, AI reactions, cooldowns and the shot meter all slow
+together, so every trajectory is unchanged (quarter-pipe airs, launch pads, rail lines and passes still land where
+they were designed to) and you get more time for every decision. The match clock and shot clock run on real time,
+so matches aren't longer. At Normal, top speed is 10 m/s (15 on boost) and crossing rim to rim takes about 4.3 s.
+
+The court stays 46 × 26 m (about 1.6× a FIBA court): the things you steer at (rims, rails, kickers, teammates) are
+human-sized, so a larger court wouldn't make them easier to hit, only add empty skating. Steering is also tighter
+than before: the turning circle at top speed is about 2.6 m.
+
 ## Replays and photo mode
 
 **Instant replays:** after a highlight (alley-oops, Funk shots and buzzer-beaters always; other dunks and threes if

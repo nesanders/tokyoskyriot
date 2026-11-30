@@ -13,8 +13,8 @@ export const PHYS = {
   boostAccel: 30,
   coastDecel: 2.2,
   brakeDecel: 22,
-  turnRate: 6.5, // rad/s at low speed
-  turnRateFast: 3.6, // rad/s at max speed
+  turnRate: 7.6, // rad/s at low speed
+  turnRateFast: 4.8, // rad/s at max speed (turning circle ~2.6 m at top speed)
   airControl: 5,
   jumpSpeed: 8.6,
   shotJumpSpeed: 6.2,

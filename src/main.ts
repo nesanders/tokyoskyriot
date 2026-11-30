@@ -28,12 +28,13 @@ import { GAME_TITLE, GAME_SUBTITLE, MATCH, COLORS } from './config';
 // ---------------------------------------------------------------------------
 // settings
 // ---------------------------------------------------------------------------
-interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; replays: number; arena?: string; team?: string; rival?: string; }
+interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; replays: number; speed: number; arena?: string; team?: string; rival?: string; }
 const QUALITY = ['AUTO', 'LOW', 'MEDIUM', 'HIGH'];
 // AUTO = MEDIUM effects with dynamic resolution
 const DIFF = ['CHILL', 'STREET', 'LEGEND'];
 const LENGTHS = [120, 180, 300];
-const defaults: Settings = { quality: 0, music: 8, sfx: 9, invertY: false, difficulty: 1, length: 1, replays: 0 };
+const defaults: Settings = { quality: 0, music: 8, sfx: 9, invertY: false, difficulty: 1, length: 1, replays: 0, speed: 1 };
+const SPEEDS = [['SLOW', 0.7], ['NORMAL', 0.8], ['FAST', 1.0]] as const;
 const REPLAYS = ['HIGHLIGHTS', 'ALL', 'OFF'] as const;
 function loadSettings(): Settings {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('skyriot.settings') || '{}') }; } catch { return { ...defaults }; }
@@ -445,6 +446,7 @@ ${keyboardDiagram()}
 <b>On court:</b> launch pads and boost rings, two power-ups (<b>TURBO</b> endless boost, <b>QUAKE</b> knocks rivals back), and one hazard or gimmick per court.<br/>
 <b>Crews:</b> six crews, each with a uniform, stat leanings and a <b>signature perk</b>. All are equally strong overall.<br/>
 <b>Road Trip:</b> beat every crew on their home court, one twist per stop, then win the Homecoming on your own court.<br/>
+<b>Too fast?</b> Settings → GAME SPEED (Slow / Normal / Fast).<br/>
 <b>Replays &amp; photos:</b> highlights get an instant replay (any button skips; Settings → REPLAYS). Pause → <b>PHOTO MODE</b> for a free camera, filters and PNG snapshots.
 </div>`;
 
@@ -458,6 +460,7 @@ function settingsMenu(back: () => void) {
     audio?.setMusicVolume(settings.music / 10);
     audio?.setSfxVolume(settings.sfx / 10);
     input.invertY = settings.invertY;
+    if (game) game.o.timeScale = SPEEDS[settings.speed][1]; // applies straight away, even mid-match
     autoTier = 0;
     applyQuality();
   };
@@ -468,6 +471,7 @@ function settingsMenu(back: () => void) {
     items: [
       { label: 'GRAPHICS', value: () => QUALITY[settings.quality], change: cyc('quality', QUALITY.length) },
       { label: 'DIFFICULTY', value: () => DIFF[settings.difficulty], change: cyc('difficulty', DIFF.length) },
+      { label: 'GAME SPEED', value: () => SPEEDS[settings.speed][0], change: cyc('speed', SPEEDS.length) },
       { label: 'REPLAYS', value: () => REPLAYS[settings.replays], change: cyc('replays', REPLAYS.length) },
       { label: 'MATCH LENGTH', value: () => `${LENGTHS[settings.length] / 60} MIN`, change: cyc('length', LENGTHS.length) },
       { label: 'MUSIC', value: () => '█'.repeat(settings.music) + '░'.repeat(10 - settings.music), change: vol('music') },
@@ -672,6 +676,7 @@ function startGame(mode: Mode, opts?: StartOpts) {
     scene, arena, input, hud, overlay, audio, music, mode,
     teamA: mine.members, teamB: rival.members, difficulty: settings.difficulty / 2, rivalBoost: opts?.rivalBoost ?? 0,
     replays: (['highlights', 'all', 'off'] as const)[settings.replays] ?? 'highlights',
+    timeScale: SPEEDS[settings.speed]?.[1] ?? 0.8,
     onEnd: (s) => results(s),
   });
   applyQuality();

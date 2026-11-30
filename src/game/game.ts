@@ -36,6 +36,8 @@ export interface GameOpts {
   audio: AudioEngine | null; music: Sequencer | null;
   mode: Mode; teamA: SkaterDef[]; teamB: SkaterDef[];
   difficulty: number; // 0..1
+  /** simulation speed: 0.7 slow, 0.8 normal, 1.0 fast (the original tuning) */
+  timeScale?: number;
   /** which baskets get an instant replay */
   replays?: 'highlights' | 'all' | 'off';
   /** extra skill for the rival crew only (Road Trip twists), same 0..1 scale */
@@ -79,6 +81,8 @@ export class Game implements GameCtx {
   private powerFlashT = 0;
   paused = false;
   readonly replay = new Replay();
+  /** simulation speed relative to real time (Settings > GAME SPEED) */
+  get timeScale() { return this.o.timeScale ?? 0.8; }
   private pendingReplay: { scorer: Skater; hoop: Hoop; dunk: boolean; scoreT: number } | null = null;
   private lastReplayAt = -99;
   private rcam = { init: false, start: new THREE.Vector3(), side: 1, ang0: 0, look: new THREE.Vector3() };
@@ -756,11 +760,15 @@ export class Game implements GameCtx {
   }
 
   // ---------------------------------------------------------------------------
-  update(dt: number) {
+  update(realDt: number) {
     if (this.paused) return;
+    // The whole simulation (movement, gravity, the ball, AI, cooldowns, the shot meter) runs on a
+    // scaled clock: every trajectory is identical, just slower, so ramps, pads and rails still work.
+    // Match flow (countdown, clocks, pauses) stays on real time so matches aren't longer.
+    const dt = realDt * this.timeScale;
     if (this.replay.playing) { this.updateReplay(dt); return; }
     this.time += dt;
-    this.stateT += dt;
+    this.stateT += realDt;
     const o = this.o;
     const f = o.input.frame;
     this.inboundProtect -= dt;
@@ -787,11 +795,11 @@ export class Game implements GameCtx {
       if (!this.endFired && this.stateT > 3.5) { this.endFired = true; this.o.onEnd?.(this.score); }
     } else if (this.state === 'play' && o.mode === 'match') {
       if (this.clock > 0) {
-        this.clock -= dt;
+        this.clock -= realDt;
         if (this.clock <= 0) { this.clock = 0; this.sfx('buzzer'); }
       }
       if (this.ball.owner && this.possTeam >= 0) {
-        this.shotClock -= dt;
+        this.shotClock -= realDt;
         if (this.shotClock <= 0) this.shotClockViolation();
       }
       if (this.clock <= 0 && !this.ball.shot && !this.overtime) this.endRegulation();
@@ -859,7 +867,7 @@ export class Game implements GameCtx {
     const blockCam = this.state === 'intro';
     this.camera.update(dt, h, this.world, blockCam ? 0 : f.camX, blockCam ? 0 : f.camY, f.pressed.camReset);
     this.camera.fovKick = h.boosting ? 1 : h.state === 'grind' ? 0.4 : 0;
-    o.overlay.speed = h.boosting ? clamp((hLen(h.vel) - 9) / 8, 0, 1) : h.state === 'grind' ? 0.25 : 0;
+    o.overlay.speed = h.boosting ? clamp((hLen(h.vel) - 11) / 10, 0, 0.7) : h.state === 'grind' ? 0.15 : 0;
 
     // --- arena + fx
     this.arena.update(dt, this.time);
