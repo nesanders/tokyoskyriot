@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as BD from './backdrop';
 import { World, Box, Kicker, WallPanel } from './collision';
 import { Batcher } from './batcher';
 import { Arena, Kit, addQuarterPipe, addKicker, addRails, addFunbox, addHoops, rampArt, RailDef } from './kit';
@@ -338,6 +339,19 @@ export function buildDaybreakArena(): Arena {
   }
 
   group.add(makeSky(theme));
+  const bd = new BD.Backdrop();
+  BD.ridges(bd, [
+    { r: 420, h: 260, base: -20, color: '#8a90c8', haze: '#f0b8c0', seed: 12, a0: Math.PI * 1.02, a1: Math.PI * 1.98 },
+    { r: 340, h: 170, base: -20, color: '#6a8ab0', haze: '#d8b0c0', seed: 13, a0: Math.PI * 1.05, a1: Math.PI * 1.95 },
+    { r: 520, h: 55, base: -26, color: '#b090b8', haze: '#f6c8b8', seed: 14, a0: 0.12, a1: 1.05 },
+    { r: 540, h: 70, base: -26, color: '#a088b8', haze: '#f6c8b8', seed: 15, a0: 2.1, a1: 3.05 },
+  ]);
+  BD.viaductTrain(bd, new THREE.Vector3(-230, 9, -125), new THREE.Vector3(230, 9, -140), { cars: 6, color: '#f6f2ea', stripe: '#3a8a6a' });
+  const chimney = new THREE.Group();
+  for (let i = 0; i < 10; i++) { const seg = new THREE.Mesh(new THREE.CylinderGeometry(2.6 - i * 0.12, 2.8 - i * 0.12, 7, 10), toon(i % 2 ? '#e84a3a' : '#f6efe8', { bands: 3 })); seg.position.y = 3.5 + i * 7; chimney.add(seg); }
+  chimney.position.set(120, -45, -170); bd.add(chimney);
+  BD.smoke(bd, new THREE.Vector3(120, 26, -170), new THREE.Vector3(1.4, 0, 0.3));
+  group.add(bd.group);
   group.add(new THREE.HemisphereLight(0xffe0e8, 0x6a5a8a, 1.35));
   const sun = new THREE.DirectionalLight(0xffc890, 1.55);
   sun.position.copy(theme.sunDir).multiplyScalar(60).setY(28);
@@ -359,6 +373,7 @@ export function buildDaybreakArena(): Arena {
     ambientInteractives: true,
     setDetail: (high) => { mists.forEach((m, i) => { m.visible = high || i % 2 === 0; }); birds.visible = high; },
     update(dt, t) {
+      bd.update(dt, t);
       if (this.ambientInteractives) inter.update(dt, t, [], null);
       hoops[0].update(dt); hoops[1].update(dt);
       (sky.material as THREE.ShaderMaterial).uniforms.uTime.value = t;

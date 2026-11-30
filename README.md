@@ -78,6 +78,13 @@ block too.
 | **Cloudreach Isle** | Floating island of pagodas and cherry blossoms above a sea of clouds; waterfalls pour off it and off floating rocks, airships drift by | Petal-strewn grassy banks, updraft vents onto rock mesas, rope rails down to the hoops, vermilion bridge rail across the court between torii, **wind gusts** that push fliers and the ball, sky-skiff | Skyward Sails |
 | **Daybreak Heights** | Hillside town at sunrise: tiled roofs stacked up the slopes, power lines, a TV tower on the ridge, the valley in morning mist | Grassy hill bank with a stone staircase and three handrails, rideable retaining wall, two sloping streets up to a terrace road with a long guardrail grind, planter ledges, delivery van on the terrace | Morning Slope |
 
+Every court's horizon has its own background set pieces (`src/world/backdrop.ts`): the city skylines get
+rooftop crowns, water tanks and antennas with blinking aircraft lights plus a hazy far skyline band; Skydeck and
+Canal have sweeping searchlights and passing aircraft; Matsuri Shrine sits under mountain ranges; Harbor
+Shotengai looks across the bay to hills, a lit ferris wheel on a pier, a lighthouse with a rotating beam and
+wheeling gulls; Cloudreach has snow peaks rising out of the cloud sea and flocks circling the island; Daybreak
+has blue ranges behind the hills, a commuter train on a viaduct over the lower town and a smoking chimney.
+
 Pick a court on the match setup screen. Shared builders live in `src/world/kit.ts`; each court has its own file
 (`arena.ts`, `canal.ts`, `shrine.ts`, `street.ts`, `isle.ts`, `daybreak.ts`, with shared scenery in `props.ts`) and is registered in `src/world/arenas.ts`.
 

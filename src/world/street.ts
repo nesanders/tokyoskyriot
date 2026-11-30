@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as BD from './backdrop';
 import { World, Box, Kicker, WallPanel } from './collision';
 import { Batcher } from './batcher';
 import { Arena, Kit, addQuarterPipe, addKicker, addRails, addFunbox, addHoops, rampArt, RailDef } from './kit';
@@ -285,7 +286,19 @@ export function buildStreetArena(): Arena {
   B.build(group);
 
   group.add(makeSky(theme));
-  group.add(makeSkyline(theme, 90, 290, 0.35, false));
+  const bd = new BD.Backdrop();
+  bd.add(makeSkyline(theme, 90, 290, 0.35, false));
+  BD.ridges(bd, [
+    { r: 520, h: 190, base: -40, color: '#8a4a7a', haze: '#c07a8a', seed: 8, a0: 0.15, a1: 2.6 },
+    { r: 470, h: 130, base: -40, color: '#5a2e5e', haze: '#9a5a7a', seed: 9, a0: 4.0, a1: 5.9 },
+  ]);
+  const pier = new THREE.Mesh(new THREE.BoxGeometry(46, 3, 30), toon('#6a6080', { bands: 3 }));
+  pier.position.set(-112, -2.5, -46); pier.rotation.y = Math.PI / 2; bd.add(pier);
+  BD.ferrisWheel(bd, new THREE.Vector3(-112, -1, -46), Math.PI / 2, 26);
+  BD.lighthouse(bd, new THREE.Vector3(96, -1, 58));
+  BD.birds(bd, [{ c: [120, 26, -40], r: 34, n: 9 }, { c: [-60, 34, 150], r: 46, n: 7, speed: 0.09 }], '#fff4ea');
+  BD.aircraft(bd, 2, { alt: [90, 140], seed: 51 });
+  group.add(bd.group);
   group.add(new THREE.HemisphereLight(0xffe0c0, 0x503060, 1.3));
   const sun = new THREE.DirectionalLight(0xffc080, 1.6);
   sun.position.copy(theme.sunDir).multiplyScalar(60).setY(30);
@@ -304,6 +317,7 @@ export function buildStreetArena(): Arena {
     ambientInteractives: true,
     setDetail: () => undefined,
     update(dt, t) {
+      bd.update(dt, t);
       if (this.ambientInteractives) inter.update(dt, t, [], null);
       hoops[0].update(dt); hoops[1].update(dt);
       (sky.material as THREE.ShaderMaterial).uniforms.uTime.value = t;

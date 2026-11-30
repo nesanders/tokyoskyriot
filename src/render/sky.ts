@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/math';
 import { toon, GRADIENT_3 } from './toon';
-import { windowsTexture, neonSign, toTexture, FONT_JP, FONT_BLOCK } from './textures';
+import { windowsTexture, neonSign, toTexture, canvas as canvasCtx, FONT_JP, FONT_BLOCK } from './textures';
 
 export interface SkyTheme {
   top: string; mid: string; horizon: string; sun: string; sunDir: THREE.Vector3;
@@ -153,6 +154,9 @@ export function makeSkyline(theme: SkyTheme, innerR = 68, outerR = 270, heightSc
     { tex: windowsTexture(3, 4, 8, Math.min(0.9, 0.5 * (theme.windows ?? 1)), '#ffb35c'), color: theme.building, count: 50 },
   ];
   const dummy = new THREE.Object3D();
+  /** every placed building, for the rooftop pass below */
+  const blds: { x: number; z: number; w: number; d: number; top: number; rot: number; far: number }[] = [];
+  let crownMat: THREE.MeshToonMaterial | null = null;
   for (const b of batches) {
     const mat = new THREE.MeshToonMaterial({
       color: b.color, gradientMap: GRADIENT_3, emissive: 0xffffff, emissiveMap: b.tex, emissiveIntensity: 0.9,
@@ -170,9 +174,79 @@ export function makeSkyline(theme: SkyTheme, innerR = 68, outerR = 270, heightSc
       dummy.scale.set(w, hgt, d);
       dummy.updateMatrix();
       inst.setMatrixAt(i, dummy.matrix);
+      blds.push({ x: dummy.position.x, z: dummy.position.z, w, d, top: -14 + hgt, rot: dummy.rotation.y, far });
     }
     inst.instanceMatrix.needsUpdate = true;
     g.add(inst);
+    crownMat ??= mat;
+  }
+
+  // ---- rooftops: setback crowns, water tanks, antennas with blinking aircraft lights
+  {
+    const crowns: THREE.Matrix4[] = [], tanks: THREE.Matrix4[] = [], masts: THREE.Matrix4[] = [], lights: THREE.Matrix4[] = [], units: THREE.Matrix4[] = [];
+    const m4 = (x: number, y: number, z: number, sx: number, sy: number, sz: number, rot: number) => {
+      dummy.position.set(x, y, z); dummy.rotation.set(0, rot, 0); dummy.scale.set(sx, sy, sz); dummy.updateMatrix(); return dummy.matrix.clone();
+    };
+    const sorted = [...blds].sort((a, b) => b.top - a.top);
+    const tallCut = sorted[Math.floor(sorted.length * 0.25)]?.top ?? 0;
+    for (const b of blds) {
+      let top = b.top;
+      const c = Math.cos(b.rot), s = Math.sin(b.rot);
+      const off = (u: number, v: number) => [b.x + u * c + v * s, b.z - u * s + v * c] as const;
+      if (rnd() < 0.38) {
+        const cw = b.w * (0.45 + rnd() * 0.25), cd = b.d * (0.45 + rnd() * 0.25), ch = 4 + rnd() * 12;
+        crowns.push(m4(b.x, top, b.z, cw, ch, cd, b.rot));
+        top += ch;
+      }
+      if (rnd() < 0.3) { const [x, z] = off((rnd() - 0.5) * b.w * 0.5, (rnd() - 0.5) * b.d * 0.5); tanks.push(m4(x, top, z, 1, 1, 1, 0)); }
+      if (rnd() < 0.45) for (let k = 0; k < 2; k++) { const [x, z] = off((rnd() - 0.5) * b.w * 0.7, (rnd() - 0.5) * b.d * 0.7); units.push(m4(x, top, z, 1.6 + rnd() * 1.6, 0.9 + rnd() * 0.8, 1.2 + rnd() * 1.2, b.rot)); }
+      if (b.top >= tallCut || rnd() < 0.12) {
+        const mh = 6 + rnd() * 14;
+        masts.push(m4(b.x, top, b.z, 1, mh, 1, 0));
+        lights.push(m4(b.x, top + mh + 0.4, b.z, 1, 1, 1, 0));
+      }
+    }
+    const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[]) => {
+      if (!list.length) return null;
+      const im = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach((mm, i) => im.setMatrixAt(i, mm));
+      im.instanceMatrix.needsUpdate = true;
+      g.add(im);
+      return im;
+    };
+    inst(box, crownMat!, crowns);
+    const tankGeo = mergeGeometries([new THREE.CylinderGeometry(1.4, 1.4, 2.6, 8).translate(0, 3.1, 0), new THREE.ConeGeometry(1.6, 1, 8).translate(0, 4.9, 0)])!;
+    const legs = new THREE.BoxGeometry(2.2, 1.8, 2.2).translate(0, 0.9, 0);
+    inst(tankGeo, toon('#6a4a3a', { bands: 3 }), tanks);
+    inst(legs, toon(theme.buildingAlt, { bands: 3 }), tanks);
+    inst(box, toon(theme.buildingAlt, { bands: 3 }), units);
+    inst(new THREE.CylinderGeometry(0.12, 0.3, 1, 5).translate(0, 0.5, 0), toon('#1a1430', { bands: 3 }), masts);
+    const lightMat = new THREE.MeshBasicMaterial({ color: 0xff2020, toneMapped: false, fog: false });
+    inst(new THREE.SphereGeometry(0.55, 6, 4), lightMat, lights);
+    // aircraft warning lights blink together
+    g.userData.update = (_dt: number, t: number) => { const on = (t % 1.6) < 0.5; lightMat.color.setRGB(on ? 3 : 0.25, on ? 0.15 : 0.02, on ? 0.15 : 0.02); };
+  }
+
+  // ---- far skyline: a haze-coloured silhouette band behind everything for depth
+  {
+    const [c, x] = canvasCtx(2048, 256);
+    let px = 0;
+    const srnd = mulberry32(7);
+    x.fillStyle = '#fff';
+    while (px < 2048) {
+      const w = 18 + srnd() * 60, h = 40 + srnd() * 170;
+      x.fillRect(px, 256 - h, w, h);
+      if (srnd() < 0.2) x.fillRect(px + w * 0.4, 256 - h - 30 - srnd() * 30, 3, 40); // spire
+      px += w - 2;
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(4, 1); tex.colorSpace = THREE.SRGBColorSpace;
+    const haze = new THREE.Color(theme.buildingAlt).lerp(new THREE.Color(theme.fog), 0.55);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(outerR + 90, outerR + 90, 95 * Math.max(0.6, heightScale), 64, 1, true),
+      new THREE.MeshBasicMaterial({ map: tex, color: haze, transparent: true, alphaTest: 0.5, side: THREE.BackSide, fog: false, depthWrite: true }));
+    band.position.y = -14 + (95 * Math.max(0.6, heightScale)) / 2;
+    band.renderOrder = -2;
+    g.add(band);
   }
 
   // neon billboards on stilts at mid distance

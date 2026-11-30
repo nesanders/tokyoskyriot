@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as BD from './backdrop';
 import { World, Box, QuarterPipe, Kicker, Rail, Surface, Funbox, WallPanel } from './collision';
 import { Interactives, BoostRing, LaunchPad, PowerSpawner, Drone } from './interactive';
 import { Batcher } from './batcher';
@@ -207,7 +208,11 @@ export function buildRooftopArena(): Arena {
 
   // ---- sky + skyline + lights
   group.add(makeSky(theme));
-  group.add(makeSkyline(theme));
+  const bd = new BD.Backdrop();
+  bd.add(makeSkyline(theme));
+  BD.aircraft(bd, 3, { alt: [80, 140], seed: 11 });
+  BD.searchlights(bd, [[170, -150], [-200, -90], [120, 190], [-160, 170]], 0xffe8f4);
+  group.add(bd.group);
 
   const hemi = new THREE.HemisphereLight(0xfff0f8, 0x7a4fd0, 1.25);
   group.add(hemi);
@@ -236,6 +241,7 @@ export function buildRooftopArena(): Arena {
     ambientInteractives: true,
     setDetail: (high) => dressing.setDetail(high),
     update(dt, t) {
+      bd.update(dt, t);
       dressing.update(dt, t);
       if (this.ambientInteractives) inter.update(dt, t, [], null);
       hoops[0].update(dt); hoops[1].update(dt);

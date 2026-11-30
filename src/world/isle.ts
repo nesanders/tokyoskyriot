@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as BD from './backdrop';
 import { World, Box } from './collision';
 import { Batcher } from './batcher';
 import { Arena, Kit, addQuarterPipe, addRails, addWallBoard, addHoops, rampArt, RailDef } from './kit';
@@ -267,6 +268,14 @@ export function buildIsleArena(): Arena {
   const cloudSea = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: ctex, color: 0xffffff, fog: true }));
   cloudSea.position.y = -45;
   group.add(cloudSea);
+  const bd = new BD.Backdrop();
+  BD.cloudPeaks(bd, [
+    { a: 0.4, r: 520, h: 230, w: 120 }, { a: 0.75, r: 600, h: 170, w: 110 }, { a: 2.3, r: 560, h: 260, w: 140 },
+    { a: 3.6, r: 500, h: 150, w: 90 }, { a: 4.4, r: 620, h: 210, w: 130 }, { a: 5.5, r: 540, h: 180, w: 100 },
+  ], '#8a9ad8', '#fbfcff', -48);
+  BD.birds(bd, [{ c: [0, 30, 0], r: 70, n: 8, speed: 0.1 }, { c: [40, 50, -60], r: 40, n: 6, speed: 0.14 }], '#3a3a6a');
+  BD.aircraft(bd, 1, { alt: [120, 150], seed: 61 });
+  group.add(bd.group);
   const puffMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toon(0).gradientMap, emissive: 0x9ac8ff, emissiveIntensity: 0.35 });
   const puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), puffMat, 140);
   const m4 = new THREE.Matrix4();
@@ -356,6 +365,7 @@ export function buildIsleArena(): Arena {
     ambientInteractives: true,
     setDetail: (high) => { puffs.visible = high; wind.streaks.visible = high; petals.points.visible = high; },
     update(dt, t) {
+      bd.update(dt, t);
       if (this.ambientInteractives) inter.update(dt, t, [], null);
       hoops[0].update(dt); hoops[1].update(dt);
       (sky.material as THREE.ShaderMaterial).uniforms.uTime.value = t;

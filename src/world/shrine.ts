@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as BD from './backdrop';
 import { World, Box } from './collision';
 import { Batcher } from './batcher';
 import { Arena, Kit, addQuarterPipe, addRails, addFunbox, addWallBoard, addHoops, rampArt, RailDef } from './kit';
@@ -256,7 +257,15 @@ export function buildShrineArena(): Arena {
 
   // ---- sky, fireworks, lanterns, petals, lights
   group.add(makeSky(theme));
-  group.add(makeSkyline(theme, 110, 300, 0.55, false));
+  const bd = new BD.Backdrop();
+  bd.add(makeSkyline(theme, 110, 300, 0.55, false));
+  const sunA = Math.atan2(-theme.sunDir.z, theme.sunDir.x);
+  BD.ridges(bd, [
+    { r: 470, h: 250, base: -60, color: '#7a3a78', haze: '#c05a7a', seed: 3, a0: sunA + 0.5, a1: sunA + Math.PI * 2 - 0.5 },
+    { r: 420, h: 170, base: -50, color: '#4a1e5a', haze: '#8a3a6a', seed: 5, a0: sunA + 0.35, a1: sunA + Math.PI * 2 - 0.35 },
+  ]);
+  BD.aircraft(bd, 1, { alt: [110, 140], seed: 41 });
+  group.add(bd.group);
   const fireworks = new Fireworks(1600, new THREE.Vector3(10, 48, -85), 110);
   group.add(fireworks.points);
   const skyLanterns = new SkyLanterns(36, new THREE.Vector3(70, 40, 60));
@@ -300,6 +309,7 @@ export function buildShrineArena(): Arena {
       for (let i = 0; i < 3; i++) fireworks.burst(new THREE.Vector3(at.x * 0.6 + (i - 1) * 12, 26 + i * 4, at.z - 30 - i * 6), c, 140, 12);
     },
     update(dt, t) {
+      bd.update(dt, t);
       if (this.ambientInteractives) inter.update(dt, t, [], null);
       hoops[0].update(dt); hoops[1].update(dt);
       (sky.material as THREE.ShaderMaterial).uniforms.uTime.value = t;

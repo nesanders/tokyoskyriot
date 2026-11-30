@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as BD from './backdrop';
 import { beamMaterial } from '../render/fx';
 import { World, Box, Kicker } from './collision';
 import { Batcher } from './batcher';
@@ -231,8 +232,11 @@ export function buildCanalArena(): Arena {
 
   // ---- sky, rain, lights
   group.add(makeSky(theme));
-  const skyline = makeSkyline(theme, 72, 280, 1.2, false);
-  group.add(skyline);
+  const bd = new BD.Backdrop();
+  const skyline = bd.add(makeSkyline(theme, 72, 280, 1.2, false));
+  BD.aircraft(bd, 2, { alt: [70, 110], seed: 21, body: '#8a90c0' });
+  BD.searchlights(bd, [[160, -170], [-190, 120], [210, 140]], 0xb8d8ff);
+  group.add(bd.group);
   const rain = new Rain(new THREE.Vector3(HX, 16, HZ), 2400, 28);
   group.add(rain.mesh);
   heavy.push(rain.mesh);
@@ -257,6 +261,7 @@ export function buildCanalArena(): Arena {
     ambientInteractives: true,
     setDetail: (high) => { for (const o of heavy) o.visible = high; },
     update(dt, t) {
+      bd.update(dt, t);
       if (this.ambientInteractives) inter.update(dt, t, [], null);
       hoops[0].update(dt); hoops[1].update(dt);
       (sky.material as THREE.ShaderMaterial).uniforms.uTime.value = t;
