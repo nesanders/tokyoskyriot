@@ -8,6 +8,12 @@ Models, textures, graffiti and the synth instruments are generated in code at bo
 scratches and breakbeats are real recordings: CC0 (public domain) samples from freesound.org, cut and
 processed by `tools/build_samples.py` into `public/samples/`. Credits are in `public/samples/CREDITS.md`.
 
+[![Sizzle reel: one second on each court](docs/sizzle.webp)](docs/sizzle.mp4)
+
+▶ **[Watch the 40-second sizzle reel with music](docs/sizzle.mp4)**: every court, each with its own track, plus match
+setup and Road Trip. The reel is rendered from the game itself by `node tools/make_reel.cjs` (needs a running
+`npm run dev`, Playwright and ffmpeg).
+
 ![Title screen over Shibuya Skydeck](docs/screenshots/title.jpg)
 
 | | |

@@ -597,6 +597,12 @@ let menuT = 0;
 
 function frame(now: number) {
   requestAnimationFrame(frame);
+  // __freeze hands the clock to a capture tool, which drives step() itself (see __oop.tick)
+  if ((window as unknown as { __freeze?: boolean }).__freeze) return;
+  step(now);
+}
+
+function step(now: number) {
   let dt = (now - last) / 1000;
   last = now;
   if (dt > 0.1) dt = 0.1;
@@ -606,7 +612,6 @@ function frame(now: number) {
   beatClock.beats = music?.playing ? music.beats : now / 500;
 
   if (!arena) return;
-  if ((window as unknown as { __freeze?: boolean }).__freeze) return;
 
   if (menu.open) menu.update(dt, f);
 
@@ -660,4 +665,4 @@ requestAnimationFrame(frame);
 void init();
 
 // debug handle for testing in the console
-(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena, crewMenu, debugView, lineup, results, roadTripMenu };
+(window as unknown as { __oop: unknown }).__oop = { get game() { return game; }, get audio() { return audio; }, get music() { return music; }, startGame, settings, renderer, scene, THREE, post, beatClock, setArena, crewMenu, debugView, lineup, results, roadTripMenu, tick: step, coach, quitToMenu };
