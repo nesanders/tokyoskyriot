@@ -196,7 +196,8 @@ export function buildRooftopArena(): Arena {
     group.add(h.group);
     // stanchion collision
     const px = h.boardX - h.toCourt * 1.3;
-    world.add(new Box(px - 0.6, px + 0.6, -0.8, 0.8, 4.2, 'stanchion'));
+    world.add(new Box(px - 0.6, px + 0.6, -0.8, 0.8, 0.5, 'stanchion base'));
+    world.add(new Box(px - 0.16, px + 0.16, -0.16, 0.16, 4.15, 'stanchion post'));
   }
 
   // ---- decoration on decks

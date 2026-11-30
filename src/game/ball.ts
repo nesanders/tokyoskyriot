@@ -150,6 +150,15 @@ export class Ball {
     this.shadow.scale.setScalar(sc);
   }
 
+  /** Re-attach a held ball to the hand after the carrier has been posed for this frame. */
+  snapToOwner(world: World) {
+    if (!this.owner) return;
+    this.holdPose(0);
+    this.mesh.position.copy(this.pos);
+    const g = world.groundAt(this.pos.x, this.pos.z);
+    this.shadow.position.set(this.pos.x, g + 0.025, this.pos.z);
+  }
+
   private holdPose(_dt: number) {
     const s = this.owner!;
     const m = s.model;

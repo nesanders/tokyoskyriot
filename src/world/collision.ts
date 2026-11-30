@@ -103,7 +103,10 @@ export class World {
   /** Hard outer bounds: beyond these the ground is a tall wall. */
   constructor(public minX: number, public maxX: number, public minZ: number, public maxZ: number) {}
 
-  add<T extends Surface>(s: T): T { this.surfaces.push(s); return s; }
+  add<T extends Surface>(s: T): T { this.surfaces.push(s); this._boxes = null; return s; }
+  private _boxes: Box[] | null = null;
+  /** the axis-aligned solid blocks (posts, pillars, walls, corners, vending machines) */
+  get boxes(): Box[] { return (this._boxes ??= this.surfaces.filter((x): x is Box => x instanceof Box)); }
   addRail(r: Rail) { this.rails.push(r); return r; }
   addWall(w: WallPanel) { this.walls.push(w); return w; }
 

@@ -414,9 +414,10 @@ export class CharacterModel {
         for (const arm of [this.armL, this.armR]) P(arm, new THREE.CylinderGeometry(0.09, 0.15, 0.22, 7), J, 0, -0.26, 0);
         // bushy tail sweeping up and back from the hips, white tip
         { // the tail curls up on its own, so it only leans with the motion and wags a little
-          const tl = this.dangle(B, [0, -0.02, -0.2], { drag: 0.7, grav: 0.15, stiff: 7, damp: 0.25, maxX: [-0.4, 0.6], maxZ: 0.6, flutter: 0.6 });
-          this.dp(tl, new THREE.SphereGeometry(0.1, 8, 6).scale(1, 2.6, 1), 0xff9a2e, 0, 0.18, -0.3, -0.5);
-          this.dp(tl, new THREE.SphereGeometry(0.075, 8, 6).scale(1, 1.6, 1), 0xfffbf2, 0, 0.5, -0.45, -0.5);
+          // rooted below the coat hem and sweeping back and up, so it never passes through the coat
+          const tl = this.dangle(B, [0, -0.1, -0.2], { drag: 0.7, grav: 0.15, stiff: 7, damp: 0.25, maxX: [-0.3, 0.45], maxZ: 0.6, flutter: 0.6 });
+          this.dp(tl, new THREE.SphereGeometry(0.1, 8, 6).scale(1, 2.5, 1), 0xff9a2e, 0, -0.02, -0.42, -1.15);
+          this.dp(tl, new THREE.SphereGeometry(0.075, 8, 6).scale(1, 1.6, 1), 0xfffbf2, 0, 0.12, -0.67, -1.15);
         }
         break;
       case 'shopkeep': // shopkeeper's apron, rolled sleeves, a delivery crate on the back

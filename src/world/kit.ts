@@ -297,7 +297,9 @@ export function addHoops(k: Kit, rimX: number, colA: number, colB: number): [Hoo
   for (const h of hoops) {
     k.group.add(h.group);
     const px = h.boardX - h.toCourt * 1.3;
-    k.world.add(new Box(px - 0.6, px + 0.6, -0.8, 0.8, 4.2, 'stanchion'));
+    // collision matches what's drawn: a knee-high base pad and a slim post (the arm is overhead)
+    k.world.add(new Box(px - 0.6, px + 0.6, -0.8, 0.8, 0.5, 'stanchion base'));
+    k.world.add(new Box(px - 0.16, px + 0.16, -0.16, 0.16, 4.15, 'stanchion post'));
   }
   return hoops;
 }

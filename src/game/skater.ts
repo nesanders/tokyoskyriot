@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PHYS, HOOP, STYLE } from '../config';
 import { clamp, closestT, damp, dampAngle, hDist, hLen, wrapAngle } from '../core/math';
-import { Rail, QuarterPipe, WallPanel } from '../world/collision';
+import { Rail, QuarterPipe, WallPanel, Box } from '../world/collision';
 import { CharacterModel, Look } from './character';
 import type { AnimInput, Grab, GrindStyle } from './anim';
 import { GameCtx, Intent, emptyIntent } from './types';
@@ -352,6 +352,7 @@ export class Skater {
       this.step(h, ctx);
       if (this.state === 'grind') break;
     }
+    if (this.state !== 'grind') this.pushOutOfBoxes(ctx);
 
     // rail magnetism + catch
     if (!this.grounded && this.state === 'air' && !this.shooting) this.railAssist(dt, w, ctx);
@@ -411,6 +412,57 @@ export class Skater {
       } else p.set(nx, ny, nz);
     }
     if (this.state !== 'grind') this.collideRails(ctx);
+  }
+
+  /**
+   * The height field treats the skater as a point, so a body brushing a post, pillar or wall
+   * corner sank half into it. Solid blocks taller than a step (relative to the feet) push the
+   * body circle out and kill the velocity into them.
+   */
+  private pushOutOfBoxes(ctx: GameCtx) {
+    const R = PHYS.skaterRadius * 0.9, p = this.pos, v = this.vel;
+    for (const b of ctx.world.boxes) {
+      if (b.top - p.y <= PHYS.stepHeight) continue; // something we can stand on or step up onto
+      if (p.x < b.minX - R || p.x > b.maxX + R || p.z < b.minZ - R || p.z > b.maxZ + R) continue;
+      const cx = clamp(p.x, b.minX, b.maxX), cz = clamp(p.z, b.minZ, b.maxZ);
+      let nx = p.x - cx, nz = p.z - cz;
+      const d = Math.hypot(nx, nz);
+      if (d >= R) continue;
+      if (d < 1e-5) continue; // centre inside: the height-field wall logic owns that case
+      nx /= d; nz /= d;
+      // never push onto a spot that is itself inside something tall (corners between blocks)
+      const px = p.x + nx * (R - d), pz = p.z + nz * (R - d);
+      if (ctx.world.groundAt(px, pz) - p.y > PHYS.stepHeight) continue;
+      p.x = px; p.z = pz;
+      const vn = v.x * nx + v.z * nz;
+      if (vn < 0) { v.x -= nx * vn; v.z -= nz * vn; }
+    }
+    // the vertical sides of kickers and funboxes (not quarter pipes: those are ridden)
+    const w = ctx.world;
+    let pushX = 0, pushZ = 0;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
+      const sx = p.x + dx * R, sz = p.z + dz * R;
+      if (w.groundAt(sx, sz) - p.y <= PHYS.stepHeight) continue;
+      const surf = w.surfaceAt(sx, sz);
+      if (!surf || surf instanceof QuarterPipe || surf instanceof Box) continue;
+      // distance to the side wall along this direction
+      let r = 0.05;
+      while (r < R && w.groundAt(p.x + dx * r, p.z + dz * r) - p.y <= PHYS.stepHeight) r += 0.05;
+      const pen = R - r;
+      if (pen <= 0) continue;
+      if (-dx * pen < 0 ? -dx * pen < pushX : -dx * pen > pushX) pushX = -dx * pen;
+      if (-dz * pen < 0 ? -dz * pen < pushZ : -dz * pen > pushZ) pushZ = -dz * pen;
+    }
+    if (pushX || pushZ) {
+      const px = p.x + pushX, pz = p.z + pushZ;
+      if (w.groundAt(px, pz) - p.y <= PHYS.stepHeight) {
+        p.x = px; p.z = pz;
+        const l = Math.hypot(pushX, pushZ), nx = pushX / l, nz = pushZ / l;
+        const vn = v.x * nx + v.z * nz;
+        if (vn < 0) { v.x -= nx * vn; v.z -= nz * vn; }
+      }
+    }
   }
 
   /**
@@ -773,6 +825,9 @@ export class Skater {
     this.dunkTo.copy(hoop.rim);
     this.dunkTo.x += hoop.toCourt * 0.45;
     this.dunkTo.y = hoop.rim.y - 1.95;
+    // someone already on (or flying at) this rim: take the other side of it rather than overlap
+    const busy = ctx.skaters.find((o) => o !== this && (o.state === 'dunk' || o.state === 'hang') && hDist(o.pos, hoop.rim) < 2.2);
+    if (busy) this.dunkTo.z += (busy.pos.z <= hoop.rim.z ? 1 : -1) * 0.75;
     const d = this.dunkFrom.distanceTo(this.dunkTo);
     this.dunkDur = 0.42 + d * 0.05;
     this.dunkArc = 0.9 + Math.max(0, 2.5 - (this.dunkFrom.y - this.dunkTo.y) * 0.4);
@@ -862,6 +917,36 @@ export class Skater {
   }
 
   // ---- visuals -------------------------------------------------------------
+  /** smoothed vertical offset that keeps the wheels on the surface (see groundContact) */
+  private contactY = 0;
+
+  /**
+   * Ground contact: the procedural pose doesn't know the floor, and with straight-ish legs or a
+   * deep crouch the wheels end up below it (or into a ramp). After animating, measure the lowest
+   * wheel against the surface under it and lift (or settle) the whole model so it touches.
+   */
+  private groundContact(dt: number, ctx: GameCtx) {
+    const m = this.model, w = ctx.world;
+    let target = 0;
+    if (this.state === 'skate' && this.grounded) {
+      m.root.updateMatrixWorld(true);
+      let clear = Infinity;
+      for (const f of [m.footL, m.footR]) {
+        for (const z of [-0.105, 0.195]) {
+          tmp.set(0, -0.248, z); f.localToWorld(tmp);
+          const g = w.groundAt(tmp.x, tmp.z);
+          if (g >= 30) continue;
+          clear = Math.min(clear, tmp.y - g);
+        }
+      }
+      if (clear < Infinity) target = THREE.MathUtils.clamp(-clear, -0.06, 0.32);
+    }
+    // quick to lift out of the floor, a little softer settling back down
+    const k = target > this.contactY ? 30 : 12;
+    this.contactY += (target - this.contactY) * Math.min(1, dt > 0 ? dt * k : 1);
+    m.root.position.y += this.contactY;
+  }
+
 
   syncVisual(dt: number, ctx: GameCtx) {
     const m = this.model;
@@ -915,6 +1000,7 @@ export class Skater {
     a.lookYaw = wrapAngle(Math.atan2(look.x - this.pos.x, look.z - this.pos.z) - this.facing);
     if (Math.abs(a.lookYaw) > 1.9) a.lookYaw = 0;
     m.update(dt, a);
+    this.groundContact(dt, ctx);
 
     // blob shadow
     const g = ctx.world.groundAt(this.pos.x, this.pos.z);

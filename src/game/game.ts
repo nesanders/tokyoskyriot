@@ -898,6 +898,8 @@ export class Game implements GameCtx {
       tmp2.set(Math.cos(s.facing), 0, -Math.sin(s.facing));
       tr.update(tmp, tmp2);
     }
+    // the carrier was just posed: put the ball in the hand where it is now, not where it was
+    this.ball.snapToOwner(this.world);
     const h = this.human;
     this.humanArrow.position.set(h.pos.x, h.model.root.position.y + 2.55 + Math.sin(this.time * 5) * 0.06, h.pos.z);
     this.humanArrow.rotation.y += dt * 3;

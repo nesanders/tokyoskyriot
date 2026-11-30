@@ -42,6 +42,8 @@ export interface AnimInput {
   flip: number;
 }
 
+const _ka = new THREE.Vector3(), _kb = new THREE.Vector3(), _kc = new THREE.Vector3(), _kd = new THREE.Vector3();
+
 /** Global music clock so idles and celebrations groove on the beat. */
 export const beatClock = { beats: 0 };
 
@@ -556,6 +558,27 @@ export class Animator {
   }
 
   /** Where the ball sits when held, given the current pose. Returns world position. */
+  /**
+   * Tucked air poses and two-hand holds can fold the hands into the chest; keep the ball outside
+   * a capsule around the torso (hips to neck), nudged out the front.
+   */
+  private keepOutOfBody(out: THREE.Vector3, forward: THREE.Vector3) {
+    const j = this.joints;
+    const a = _ka, b = _kb;
+    j.body.getWorldPosition(a);
+    b.set(0, 0.55, 0); j.torso.localToWorld(b);
+    const ab = _kc.subVectors(b, a);
+    const t = THREE.MathUtils.clamp(_kd.subVectors(out, a).dot(ab) / Math.max(1e-6, ab.lengthSq()), 0, 1);
+    const c = a.addScaledVector(ab, t); // closest point on the spine
+    const off = _kd.subVectors(out, c);
+    const minD = 0.2 * j.body.parent!.scale.x + 0.16; // body half-width + ball radius
+    const d = off.length();
+    if (d >= minD) return out;
+    // prefer pushing out the front of the body
+    if (d < 1e-4 || off.dot(forward) < 0) off.addScaledVector(forward, 0.5).normalize(); else off.divideScalar(d);
+    return out.copy(c).addScaledVector(off, minD);
+  }
+
   ballPos(out: THREE.Vector3, groundY: number, mode: 'dribble' | 'hand' | 'two', forward: THREE.Vector3) {
     const j = this.joints;
     if (mode !== 'dribble') this.ballHand = 'R';
@@ -565,10 +588,10 @@ export class Animator {
     if (mode === 'two') {
       out.copy(hL).add(hR).multiplyScalar(0.5).addScaledVector(forward, 0.12);
       out.y += 0.06;
-      return out;
+      return this.keepOutOfBody(out, forward);
     }
     const h = this.ballHand === 'L' ? hL : hR;
-    if (mode === 'hand') { out.copy(h).addScaledVector(forward, 0.1); return out; }
+    if (mode === 'hand') { out.copy(h).addScaledVector(forward, 0.1); return this.keepOutOfBody(out, forward); }
     // dribble: bounce between hand and floor, slightly ahead of the skater
     const u = 0.5 + 0.5 * Math.cos(this.dribblePhase); // 1 at the hand, 0 on the floor
     const top = h.y - 0.13;
