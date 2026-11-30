@@ -34,7 +34,8 @@ npm run check      # typecheck, vocal/crew/road-trip checks, build, and one AI-v
 
 `npm run check` runs the matches in headless Chromium if Playwright is installed (otherwise it skips them);
 `--quick` skips them anyway. Each match reports the score, dunks, jump shots, blocks and steals, and fails on page
-errors, NaN positions or a court where nobody scores.
+errors or three.js warnings, NaN positions, skaters leaving the world or stuck in a state, a free ball stuck
+inside geometry or dead for 8 s, a court where nobody scores, or GPU resources growing across matches.
 
 ## Controls
 
