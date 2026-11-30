@@ -178,6 +178,15 @@ export class HUD {
   }
 
   setHint(html: string) { this.hint.innerHTML = html; }
+
+  private rpl: HTMLElement | null = null;
+  /** instant-replay presentation: letterbox, REPLAY tag, skip hint; everything but the score hidden */
+  replay(on: boolean) {
+    if (!this.rpl) {
+      this.rpl = el('div', 'rpl', this.root, '<div class="lb t"></div><div class="lb b"></div><div class="rtag"><i></i>REPLAY</div><div class="rskip">any button to skip</div>');
+    }
+    this.root.classList.toggle('replay', on);
+  }
   nowPlaying(title: string, artist: string) {
     this.track.innerHTML = `<span>♪</span> ${title} <i>— ${artist}</i>`;
     this.track.classList.remove('go');

@@ -72,7 +72,7 @@ else if (!failures.length) {
       await page.waitForSelector('.boot.ready', { timeout: 120000 });
       await page.keyboard.press('KeyX');
       const pairs = [['skydeck', 'raiders', 'koi'], ['canal', 'koi', 'foxes'], ['shrine', 'foxes', 'shutters'], ['street', 'shutters', 'kites'], ['isle', 'kites', 'glory'], ['daybreak', 'glory', 'raiders']];
-      console.log('  court        score    dunks  jumpers  blocks  steals');
+      console.log('  court        score    dunks  jumpers  blocks  steals  replays');
       for (const [court, a, b] of pairs) {
         const res = await page.evaluate(([court, a, b, secs]) => {
           const o = window.__oop;
@@ -81,7 +81,7 @@ else if (!failures.length) {
           const g = o.game; g.autopilot = true;
           const ev = {}; const st = g.style.bind(g);
           g.style = (s, t, p) => { ev[t] = (ev[t] || 0) + 1; return st(s, t, p); };
-          let shots = 0, dunks = 0, nan = false, ballStill = 0;
+          let shots = 0, dunks = 0, nan = false, ballStill = 0, replayFrames = 0, replays = 0, wasPlaying = false;
           const W = g.world, bad = {};
           const flag = (k) => { bad[k] = (bad[k] || 0) + 1; };
           const since = new Map(g.skaters.map((s) => [s, [s.state, 0]]));
@@ -89,7 +89,9 @@ else if (!failures.length) {
           const ds = g.dunkSlam.bind(g); g.dunkSlam = (s) => { dunks++; return ds(s); };
           for (let k = 0; k < 60 * secs; k++) {
             g.update(1 / 60);
+            if (g.replay.playing && !wasPlaying) replays++; wasPlaying = g.replay.playing;
             if (k % 10 === 0) { g.sync(1 / 6); for (const s of g.skaters) if (!Number.isFinite(s.pos.x + s.pos.y + s.pos.z)) nan = true; }
+            if (g.replay.playing) { replayFrames++; continue; } // poses are frozen recordings during a replay
             // invariants
             for (const s of g.skaters) {
               const p = s.pos;
@@ -102,9 +104,9 @@ else if (!failures.length) {
             if (!b.owner && W.groundAt(bp.x, bp.z) > bp.y + 0.4 && W.groundAt(bp.x, bp.z) < 30) flag('free ball inside geometry');
             if (!b.owner && b.vel.length() < 0.2 && g.state === 'play') { ballStill += 1 / 60; if (ballStill > 8) { flag('ball dead for 8s'); ballStill = 0; } } else ballStill = 0;
           }
-          return { score: g.score, shots, dunks, blocks: (ev['REJECTED!'] || 0) + (ev['STUFFED!'] || 0), steals: ev['STEAL!'] || 0, nan, bad };
+          return { score: g.score, shots, dunks, blocks: (ev['REJECTED!'] || 0) + (ev['STUFFED!'] || 0), steals: ev['STEAL!'] || 0, nan, bad, replays };
         }, [court, a, b, SIM_SECONDS]);
-        console.log(`  ${court.padEnd(12)} ${String(res.score[0]).padStart(2)}–${String(res.score[1]).padEnd(4)} ${String(res.dunks).padStart(5)} ${String(res.shots).padStart(8)} ${String(res.blocks).padStart(7)} ${String(res.steals).padStart(7)}`);
+        console.log(`  ${court.padEnd(12)} ${String(res.score[0]).padStart(2)}–${String(res.score[1]).padEnd(4)} ${String(res.dunks).padStart(5)} ${String(res.shots).padStart(8)} ${String(res.blocks).padStart(7)} ${String(res.steals).padStart(7)} ${String(res.replays).padStart(8)}`);
         if (res.nan) fail(`${court}: a skater position went NaN`);
         for (const [k, n] of Object.entries(res.bad)) fail(`${court}: ${k} (${n}x)`);
         if (res.score[0] + res.score[1] === 0) fail(`${court}: nobody scored in ${SIM_SECONDS}s`);

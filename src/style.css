@@ -271,3 +271,25 @@ table.ctrl td:first-child { color: var(--cya); }
 .trip-head { font-family: sans-serif; font-size: 12.5px; line-height: 1.45; margin-bottom: 8px; color: rgba(255,255,255,.85); }
 .trip-head b { color: var(--c); font-family: var(--block); font-weight: normal; font-size: 16px; }
 @media (max-width: 760px) { .trip-wrap { grid-template-columns: 1fr; } .jmap.trip { max-width: 240px; } }
+
+/* instant replay */
+.hud .rpl { display: none; }
+.hud.replay .rpl { display: block; }
+.hud.replay > *:not(.scoreboard):not(.rpl) { visibility: hidden !important; }
+.rpl .lb { position: fixed; left: 0; right: 0; height: 9vh; background: #07030f; animation: lbIn .35s ease-out both; }
+.rpl .lb.t { top: 0; transform-origin: top; } .rpl .lb.b { bottom: 0; transform-origin: bottom; }
+@keyframes lbIn { from { transform: scaleY(0); } }
+.rpl .rtag { position: fixed; left: 28px; top: calc(9vh + 14px); font-family: var(--block); font-size: 28px; color: #fffbe0; letter-spacing: 2px; text-shadow: 3px 3px 0 #14082b; transform: skewX(-10deg); }
+.rpl .rtag i { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: #ff2e4a; margin-right: 10px; animation: blink 1s steps(2) infinite; box-shadow: 0 0 10px #ff2e4a; }
+.rpl .rskip { position: fixed; right: 28px; bottom: calc(9vh + 12px); font-family: var(--mono); font-size: 11px; letter-spacing: 2px; color: rgba(255,251,224,.75); }
+.hud.replay .scoreboard { top: calc(9vh + 8px); transition: top .3s; }
+
+/* photo mode */
+.photobar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 14px; align-items: center; padding: 8px 16px; background: rgba(20,8,43,.78); border: 2px solid #fffbe0; border-radius: 8px; font-family: var(--mono); font-size: 11px; color: #fffbe0; white-space: nowrap; max-width: 96vw; z-index: 20; }
+.photobar.hidden { display: none; }
+.photobar b { font-family: var(--block); font-weight: normal; font-size: 15px; color: #ffd400; letter-spacing: 1px; }
+.photobar .pf { color: #1ee3ff; letter-spacing: 2px; }
+.photobar .pk { opacity: .8; overflow: hidden; text-overflow: ellipsis; }
+.photobar.snap { animation: snapPop .5s ease-out; }
+@keyframes snapPop { 0% { transform: translateX(-50%) scale(1.12); border-color: #ffd400; } 100% { transform: translateX(-50%); } }
+@media (max-width: 760px) { .photobar { flex-wrap: wrap; white-space: normal; justify-content: center; font-size: 10px; } }

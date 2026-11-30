@@ -28,12 +28,13 @@ import { GAME_TITLE, GAME_SUBTITLE, MATCH, COLORS } from './config';
 // ---------------------------------------------------------------------------
 // settings
 // ---------------------------------------------------------------------------
-interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; arena?: string; team?: string; rival?: string; }
+interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; replays: number; arena?: string; team?: string; rival?: string; }
 const QUALITY = ['AUTO', 'LOW', 'MEDIUM', 'HIGH'];
 // AUTO = MEDIUM effects with dynamic resolution
 const DIFF = ['CHILL', 'STREET', 'LEGEND'];
 const LENGTHS = [120, 180, 300];
-const defaults: Settings = { quality: 0, music: 8, sfx: 9, invertY: false, difficulty: 1, length: 1 };
+const defaults: Settings = { quality: 0, music: 8, sfx: 9, invertY: false, difficulty: 1, length: 1, replays: 0 };
+const REPLAYS = ['HIGHLIGHTS', 'ALL', 'OFF'] as const;
 function loadSettings(): Settings {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem('skyriot.settings') || '{}') }; } catch { return { ...defaults }; }
 }
@@ -438,7 +439,8 @@ ${keyboardDiagram()}
 <b>Style:</b> grind rails, ride walls, spin in the air. Combos refill <b>BOOST</b> and charge <b>FUNK</b>; a full FUNK makes your next shot a guaranteed +1. Land straight or you bail.<br/>
 <b>On court:</b> launch pads and boost rings, two power-ups (<b>TURBO</b> endless boost, <b>QUAKE</b> knocks rivals back), and one hazard or gimmick per court.<br/>
 <b>Crews:</b> six crews, each with a uniform, stat leanings and a <b>signature perk</b>. All are equally strong overall.<br/>
-<b>Road Trip:</b> beat every crew on their home court, one twist per stop, then win the Homecoming on your own court.
+<b>Road Trip:</b> beat every crew on their home court, one twist per stop, then win the Homecoming on your own court.<br/>
+<b>Replays &amp; photos:</b> highlights get an instant replay (any button skips; Settings → REPLAYS). Pause → <b>PHOTO MODE</b> for a free camera, filters and PNG snapshots.
 </div>`;
 
 function howTo(back: () => void) {
@@ -461,6 +463,7 @@ function settingsMenu(back: () => void) {
     items: [
       { label: 'GRAPHICS', value: () => QUALITY[settings.quality], change: cyc('quality', QUALITY.length) },
       { label: 'DIFFICULTY', value: () => DIFF[settings.difficulty], change: cyc('difficulty', DIFF.length) },
+      { label: 'REPLAYS', value: () => REPLAYS[settings.replays], change: cyc('replays', REPLAYS.length) },
       { label: 'MATCH LENGTH', value: () => `${LENGTHS[settings.length] / 60} MIN`, change: cyc('length', LENGTHS.length) },
       { label: 'MUSIC', value: () => '█'.repeat(settings.music) + '░'.repeat(10 - settings.music), change: vol('music') },
       { label: 'SFX', value: () => '█'.repeat(settings.sfx) + '░'.repeat(10 - settings.sfx), change: vol('sfx') },
@@ -469,6 +472,114 @@ function settingsMenu(back: () => void) {
       { label: 'BACK', action: () => { apply(); back(); } },
     ],
   });
+}
+
+// ---------------------------------------------------------------------------
+// photo mode: a free camera over the frozen match, film filters, save a PNG
+// ---------------------------------------------------------------------------
+const FILTERS = ['NO FILTER', 'MANGA', 'FILM', 'VIVID', 'NEON NIGHT'];
+const photo = {
+  on: false, yaw: 0, pitch: 0, fov: 62, markers: false, postWas: true,
+  pos: new THREE.Vector3(), start: new THREE.Vector3(), startYaw: 0, startPitch: 0,
+  saved: { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 62 },
+};
+const photoBar = document.createElement('div');
+photoBar.className = 'photobar hidden';
+app.appendChild(photoBar);
+const photoHelp = () => {
+  const d = input.lastDevice;
+  const keys = d === 'gamepad'
+    ? 'L-stick move · R-stick look · A / RT up · LT down · Y / LB zoom · X snap · B filter · Start back'
+    : d === 'touch'
+      ? 'drag to look · stick to move · JUMP/BOOST up/down · STEAL/TRICK zoom · SHOOT snap · PASS filter · II back'
+      : 'WASD move · mouse look (click) · SPACE / SHIFT up / down · E / Q or wheel zoom · J or click SNAP · K filter · H markers · R reset · ESC back';
+  photoBar.innerHTML = `<b>PHOTO MODE</b><span class="pf">${FILTERS[post.filter]}</span><span class="pk">${keys}</span>`;
+};
+
+function enterPhoto() {
+  if (!game) return;
+  menu.hide();
+  const cam = game.camera.cam;
+  photo.saved.pos.copy(cam.position); photo.saved.quat.copy(cam.quaternion); photo.saved.fov = cam.fov;
+  photo.pos.copy(cam.position);
+  const dir = cam.getWorldDirection(new THREE.Vector3());
+  photo.yaw = Math.atan2(dir.x, dir.z); photo.pitch = Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1));
+  photo.start.copy(photo.pos); photo.startYaw = photo.yaw; photo.startPitch = photo.pitch;
+  photo.fov = cam.fov;
+  photo.on = true;
+  photo.markers = false;
+  game.setMarkersVisible(false);
+  photo.postWas = post.enabled;
+  post.enabled = true; // filters live in the post pass; the match is frozen, so full effects are affordable
+  hud.show(false);
+  touch.show(false);
+  photoBar.classList.remove('hidden');
+  photoHelp();
+  audio?.muffle(0.5);
+}
+
+function exitPhoto() {
+  if (!game) return;
+  photo.on = false;
+  post.filter = 0;
+  post.enabled = photo.postWas;
+  applyQuality();
+  game.setMarkersVisible(true);
+  const cam = game.camera.cam;
+  cam.position.copy(photo.saved.pos); cam.quaternion.copy(photo.saved.quat); cam.fov = photo.saved.fov; cam.updateProjectionMatrix();
+  photoBar.classList.add('hidden');
+  hud.show(true, game.o.mode === 'match');
+  input.exitPointerLock();
+  pauseMenu();
+}
+
+function snapPhoto() {
+  if (!game) return;
+  post.render(scene, game.camera.cam, performance.now() / 1000);
+  const url = renderer.domElement.toDataURL('image/png');
+  const a = document.createElement('a');
+  const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+  a.href = url; a.download = `tokyo-sky-riot-${stamp}.png`;
+  document.body.appendChild(a); a.click(); a.remove();
+  overlay.doFlash('#ffffff', 0.35);
+  audio?.fx('tick', 0.6, 0.8);
+  photoBar.classList.remove('snap'); void photoBar.offsetWidth; photoBar.classList.add('snap');
+}
+
+let photoWheel = 0;
+window.addEventListener('wheel', (e) => { if (photo.on) { photoWheel += Math.sign(e.deltaY); e.preventDefault(); } }, { passive: false });
+window.addEventListener('keydown', (e) => {
+  if (!photo.on || e.repeat) return;
+  if (e.code === 'KeyH') { photo.markers = !photo.markers; game?.setMarkersVisible(photo.markers); }
+});
+
+function updatePhoto(dt: number, f: typeof input.frame) {
+  if (!game) return;
+  const cam = game.camera.cam, W = game.world, h = game.human.pos;
+  if (f.pressed.pause) { exitPhoto(); return; }
+  if (f.pressed.shoot) snapPhoto();
+  if (f.pressed.pass) { post.filter = (post.filter + 1) % FILTERS.length; photoHelp(); }
+  if (f.pressed.camReset) { photo.pos.copy(photo.start); photo.yaw = photo.startYaw; photo.pitch = photo.startPitch; photo.fov = photo.saved.fov; }
+  // look
+  photo.yaw -= f.camX; photo.pitch = THREE.MathUtils.clamp(photo.pitch - f.camY, -1.45, 1.45);
+  // fly
+  const sp = 6 * dt;
+  const fx = Math.sin(photo.yaw), fz = Math.cos(photo.yaw);
+  photo.pos.x += (fx * f.moveY - fz * f.moveX) * sp;
+  photo.pos.z += (fz * f.moveY + fx * f.moveX) * sp;
+  photo.pos.y += ((f.down.jump ? 1 : 0) - (f.down.boost ? 1 : 0)) * sp;
+  // zoom
+  photo.fov = THREE.MathUtils.clamp(photo.fov + ((f.down.trick ? 1 : 0) - (f.down.steal ? 1 : 0)) * 40 * dt + photoWheel * 3, 18, 100);
+  photoWheel = 0;
+  // stay near the action and inside the arena, above the floor
+  const off = photo.pos.clone().sub(h);
+  if (off.length() > 22) photo.pos.copy(h).addScaledVector(off.normalize(), 22);
+  photo.pos.x = THREE.MathUtils.clamp(photo.pos.x, W.minX + 0.5, W.maxX - 0.5);
+  photo.pos.z = THREE.MathUtils.clamp(photo.pos.z, W.minZ + 0.5, W.maxZ - 0.5);
+  photo.pos.y = THREE.MathUtils.clamp(photo.pos.y, W.groundAt(photo.pos.x, photo.pos.z) + 0.25, h.y + 25);
+  cam.position.copy(photo.pos);
+  cam.lookAt(photo.pos.x + Math.sin(photo.yaw) * Math.cos(photo.pitch), photo.pos.y + Math.sin(photo.pitch), photo.pos.z + Math.cos(photo.yaw) * Math.cos(photo.pitch));
+  if (Math.abs(cam.fov - photo.fov) > 0.01) { cam.fov = photo.fov; cam.updateProjectionMatrix(); }
 }
 
 function pauseMenu() {
@@ -481,6 +592,7 @@ function pauseMenu() {
     title: 'PAUSED', back: resume,
     items: [
       { label: 'RESUME', action: resume },
+      { label: 'PHOTO MODE', action: enterPhoto },
       { label: 'RESTART', action: restart },
       { label: 'HOW TO PLAY', action: () => howTo(pauseMenu) },
       { label: 'SETTINGS', action: () => settingsMenu(pauseMenu) },
@@ -541,6 +653,7 @@ function startGame(mode: Mode, opts?: StartOpts) {
   game = new Game({
     scene, arena, input, hud, overlay, audio, music, mode,
     teamA: mine.members, teamB: rival.members, difficulty: settings.difficulty / 2, rivalBoost: opts?.rivalBoost ?? 0,
+    replays: (['highlights', 'all', 'off'] as const)[settings.replays] ?? 'highlights',
     onEnd: (s) => results(s),
   });
   applyQuality();
@@ -554,7 +667,7 @@ function startGame(mode: Mode, opts?: StartOpts) {
   input.requestPointerLock();
 }
 
-renderer.domElement.addEventListener('click', () => { if (game && !game.paused && !menu.open) input.requestPointerLock(); });
+renderer.domElement.addEventListener('click', () => { if (game && (photo.on || (!game.paused && !menu.open))) input.requestPointerLock(); });
 
 // ---------------------------------------------------------------------------
 // quality / dynamic resolution
@@ -616,6 +729,18 @@ function step(now: number) {
   // a menu that handled this frame's input (e.g. Esc = back/resume) must not also see it as 'pause'
   const menuHadInput = menu.open;
   if (menu.open) menu.update(dt, f);
+
+  if (game && photo.on) {
+    updatePhoto(dt, f);
+    input.consumeEdges();
+    if (game) {
+      game.sync(0); // frozen: no animation advance
+      overlay.speed = 0;
+      overlay.update(dt);
+      post.render(scene, game.camera.cam, now / 1000);
+    }
+    return;
+  }
 
   if (game) {
     if (f.pressed.pause && !menu.open && !menuHadInput) pauseMenu();

@@ -13,6 +13,7 @@ import type { GameCtx } from './types';
 import { Particles, Overlay, Trail, Puffs, Shockwaves } from '../render/fx';
 import { SEE_THROUGH } from '../render/toon';
 import { disposeTree } from '../render/dispose';
+import { Replay } from './replay';
 import type { HUD } from '../ui/hud';
 import type { AudioEngine } from '../audio/engine';
 import type { Sequencer, VoxCalls } from '../audio/sequencer';
@@ -35,6 +36,8 @@ export interface GameOpts {
   audio: AudioEngine | null; music: Sequencer | null;
   mode: Mode; teamA: SkaterDef[]; teamB: SkaterDef[];
   difficulty: number; // 0..1
+  /** which baskets get an instant replay */
+  replays?: 'highlights' | 'all' | 'off';
   /** extra skill for the rival crew only (Road Trip twists), same 0..1 scale */
   rivalBoost?: number;
   onEnd?: (score: [number, number]) => void;
@@ -75,6 +78,10 @@ export class Game implements GameCtx {
   trailsEnabled = true;
   private powerFlashT = 0;
   paused = false;
+  readonly replay = new Replay();
+  private pendingReplay: { scorer: Skater; hoop: Hoop; dunk: boolean; scoreT: number } | null = null;
+  private lastReplayAt = -99;
+  private rcam = { init: false, start: new THREE.Vector3(), side: 1, ang0: 0, look: new THREE.Vector3() };
   /** let the AI drive the player's skater too (attract mode / testing) */
   autopilot = false;
 
@@ -114,7 +121,118 @@ export class Game implements GameCtx {
     sc.add(this.carrierRing);
 
     this.arena.ambientInteractives = false;
+    this.setupReplay();
     this.reset();
+  }
+
+  // ---------------------------------------------------------------------------
+  // instant replays
+  private setupReplay() {
+    const r = this.replay;
+    for (const s of this.skaters) {
+      s.model.root.traverse((o) => { if (o instanceof THREE.Group || o === s.model.root) r.track(o); });
+      r.track(s.shadow);
+      r.trackOpacity(s.shadow.material as THREE.MeshBasicMaterial);
+      r.trackFace(s.model.face);
+    }
+    r.track(this.ball.mesh); r.track(this.ball.shadow);
+    for (const d of this.arena.inter.drones) r.track(d.mesh);
+    const clock = () => this.time;
+    r.wrap(this.particles, 'burst', clock);
+    r.wrap(this.puffs, 'ring', clock);
+    r.wrap(this.waves, 'fire', clock);
+    r.wrap(this as Game, 'sparks', clock);
+    for (const h of this.arena.hoops) r.wrap(h, 'swish', clock);
+    if (this.o.audio) r.wrap(this.o.audio, 'fx', clock, 2);
+  }
+
+  /** hide/show the gameplay markers (player arrow, carrier ring, teammate pips) — photo mode */
+  setMarkersVisible(v: boolean) {
+    this.humanArrow.visible = v;
+    for (const m of this.mateMarkers) m.visible = v;
+    this.markersOn = v;
+  }
+  private markersOn = true;
+
+  private get liveMarkers(): THREE.Object3D[] {
+    return [this.humanArrow, this.carrierRing, this.ball.trail, ...this.mateMarkers, ...[...this.trails.values()].map((t) => t.mesh)];
+  }
+
+  private beginReplay() {
+    const p = this.pendingReplay!;
+    // from ~3.4 s before the basket to just after it, slowing down through the finish
+    if (!this.replay.start(p.scoreT - 3.4, p.scoreT + 0.9, p.scoreT - (p.dunk ? 0.75 : 0.55), p.scoreT + 0.25)) { this.pendingReplay = null; return; }
+    for (const m of this.liveMarkers) m.visible = false;
+    SEE_THROUGH.uSeeR.value = 0;
+    this.rcam.init = false;
+    this.o.hud.replay(true);
+    this.o.audio?.muffle(0.45);
+  }
+
+  private endReplay() {
+    this.replay.stop();
+    this.pendingReplay = null;
+    this.humanArrow.visible = true;
+    for (const m of this.mateMarkers) m.visible = true;
+    this.o.hud.replay(false);
+    this.o.audio?.muffle(0);
+    this.camera.cam.fov = 62; this.camera.cam.updateProjectionMatrix();
+    this.camera.snapBehind(this.human);
+    // straight to the inbound
+    this.stateT = MATCH.scoredPause;
+  }
+
+  private updateReplay(dt: number) {
+    const f = this.o.input.frame;
+    if (f.pressed.confirm || f.pressed.shoot || f.pressed.pass || f.pressed.jump) { this.endReplay(); return; }
+    if (!this.replay.step(dt)) { this.endReplay(); return; }
+    const sp = this.replay.speed;
+    this.particles.update(dt * sp); this.puffs.update(dt * sp); this.waves.update(dt * sp);
+    this.arena.update(dt * sp, this.time);
+    this.replayCamera(dt);
+  }
+
+  /** Broadcast-style camera: low and wide beside the rim for dunks, riding the arc for jumpers. */
+  private replayCamera(dt: number) {
+    const p = this.pendingReplay!, rc = this.rcam, cam = this.camera.cam, W = this.world;
+    const scorer = p.scorer.model.root.position, ball = this.ball.mesh.position, rim = p.hoop.rim;
+    if (!rc.init) {
+      rc.start.copy(scorer);
+      // pick the side of the play that faces the middle of the court
+      const dx = rim.x - scorer.x, dz = rim.z - scorer.z, l = Math.hypot(dx, dz) || 1;
+      rc.side = (scorer.z + (-dz / l) * 3) ** 2 < (scorer.z - (-dz / l) * 3) ** 2 ? 1 : -1;
+    }
+    const want = new THREE.Vector3(), look = new THREE.Vector3();
+    if (p.dunk) {
+      // anchored out on the court beside the rim, above head height, drifting slowly round;
+      // it pans to follow the dunker in rather than chasing them
+      const u = (this.replay.t - this.replay.t0) / Math.max(0.1, this.replay.t1 - this.replay.t0);
+      const side = rc.start.z >= 0 ? 1 : -1; // the side the dunker comes in from
+      want.set(rim.x + p.hoop.toCourt * (7.5 - u * 2), rim.y + 1.4 - u * 0.9, rim.z + side * (6.5 - u * 1.5));
+      look.copy(scorer).setY(scorer.y + 1.2).lerp(ball, 0.4).lerp(rim, 0.25 + u * 0.25);
+    } else {
+      const dir = tmp.set(rim.x - rc.start.x, 0, rim.z - rc.start.z);
+      const len = dir.length() || 1; dir.divideScalar(len);
+      const perp = tmp2.set(-dir.z * rc.side, 0, dir.x * rc.side);
+      const prog = THREE.MathUtils.smoothstep(1 - Math.hypot(ball.x - rim.x, ball.z - rim.z) / len, 0.05, 0.95);
+      const a = new THREE.Vector3().copy(rc.start).addScaledVector(dir, -3.5).addScaledVector(perp, 3.4).setY(rc.start.y + 2.3);
+      const b = new THREE.Vector3().copy(rim).addScaledVector(dir, -4.5).addScaledVector(perp, 4.5).setY(rim.y);
+      want.copy(a).lerp(b, prog);
+      look.copy(ball).lerp(rim, 0.2 + prog * 0.3);
+    }
+    want.x = clamp(want.x, W.minX + 2, W.maxX - 2);
+    want.z = clamp(want.z, W.minZ + 2, W.maxZ - 2);
+    // keep clear of ramps and kickers all round, not just straight down
+    let g = W.groundAt(want.x, want.z);
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; g = Math.max(g, W.groundAt(want.x + Math.cos(a) * 1.6, want.z + Math.sin(a) * 1.6)); }
+    want.y = Math.max(want.y, g + 1.4);
+    if (!rc.init) { cam.position.copy(want); rc.look.copy(look); rc.init = true; cam.fov = 52; cam.updateProjectionMatrix(); }
+    else { cam.position.lerp(want, 1 - Math.exp(-4 * dt)); rc.look.lerp(look, 1 - Math.exp(-7 * dt)); }
+    cam.lookAt(rc.look);
+    // dissolve scenery between the replay camera and the action
+    cam.updateMatrixWorld();
+    SEE_THROUGH.uSeeP.value.copy(rc.look).applyMatrix4(cam.matrixWorldInverse);
+    SEE_THROUGH.uSeeR.value = 1.2;
   }
 
   private addSkater(def: SkaterDef, team: number, slot: number) {
@@ -127,6 +245,7 @@ export class Game implements GameCtx {
   }
 
   dispose() {
+    if (this.replay.playing) { this.replay.stop(); this.o.hud.replay(false); this.o.audio?.muffle(0); }
     SEE_THROUGH.uSeeR.value = 0;
     this.arena.ambientInteractives = true;
     const sc = this.o.scene;
@@ -638,6 +757,7 @@ export class Game implements GameCtx {
   // ---------------------------------------------------------------------------
   update(dt: number) {
     if (this.paused) return;
+    if (this.replay.playing) { this.updateReplay(dt); return; }
     this.time += dt;
     this.stateT += dt;
     const o = this.o;
@@ -659,6 +779,7 @@ export class Game implements GameCtx {
         this.ball.reset(new THREE.Vector3(0, 1.6, 0), new THREE.Vector3(rand(-0.3, 0.3), 10.5, rand(-0.6, 0.6)));
       }
     } else if (this.state === 'scored') {
+      if (this.pendingReplay && this.stateT > 1.0) { this.beginReplay(); if (this.replay.playing) return; }
       if (this.stateT > MATCH.scoredPause) this.inbound();
     } else if (this.state === 'end') {
       // results after the victory/defeat banner, on game time so a quit or restart cancels it
@@ -755,6 +876,7 @@ export class Game implements GameCtx {
 
   /** visual sync, once per rendered frame */
   sync(dt: number) {
+    if (this.replay.playing) { this.o.hud.setScore(this.score[0], this.score[1]); return; }
     // keep the player visible: scenery between the camera and the player's chest dissolves
     const cam = this.camera.cam;
     cam.updateMatrixWorld();
@@ -783,7 +905,7 @@ export class Game implements GameCtx {
       m.position.set(s.pos.x, s.pos.y + 2.45, s.pos.z);
     }
     const ow = this.ball.owner;
-    this.carrierRing.visible = !!ow;
+    this.carrierRing.visible = !!ow && this.markersOn;
     if (ow) {
       const g = this.world.groundAt(ow.pos.x, ow.pos.z);
       this.carrierRing.position.set(ow.pos.x, g + 0.04, ow.pos.z);
@@ -807,6 +929,7 @@ export class Game implements GameCtx {
       tmp.copy(h.pos).setY(h.pos.y + 1.4).project(this.camera.cam);
       hud.shotMeter((tmp.x * 0.5 + 0.5) * innerWidth, (-tmp.y * 0.5 + 0.5) * innerHeight, h.shootT / SHOT_METER, h.perfectWin);
     } else hud.shotMeter(0, 0, null);
+    this.replay.record(this.time);
   }
 
   // ---------------------------------------------------------------------------
@@ -974,6 +1097,12 @@ export class Game implements GameCtx {
     } else o.music?.stinger([{ s: 'scrRec' }, { s: this.calls.oppScore, at: 4, gain: 0.6 }]);
     this.state = 'scored';
     this.stateT = 0;
+    const mode = this.o.replays ?? 'highlights';
+    // the big ones always get a replay; ordinary dunks and threes only if there wasn't one recently
+    const special = !!shot && (shot.funk || this.clock <= 0.05 || shot.shooter.dunkName === 'ALLEY-OOP' && shot.dunk);
+    const highlight = !!shot && shot.hoop === hoop && (special || ((shot.dunk || shot.points >= 3) && this.time - this.lastReplayAt > 25));
+    if (shot && shot.hoop === hoop && !this.overtime && (mode === 'all' || (mode === 'highlights' && highlight)))
+    { this.pendingReplay = { scorer: shot.shooter, hoop, dunk: shot.dunk, scoreT: this.time }; this.lastReplayAt = this.time; }
     this.nextInbound = 1 - scorerTeam;
     this.possTeam = -1;
     if (this.overtime) this.finish();

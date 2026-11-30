@@ -29,6 +29,8 @@ export class Post {
   settings: PostSettings = { msaa: 0, bloom: true, edges: true };
   /** 0..1 extra punch on big moments (dunks, funk) */
   hype = 0;
+  /** photo-mode filter: 0 none, 1 manga, 2 film, 3 vivid, 4 neon night */
+  filter = 0;
 
   constructor(private renderer: THREE.WebGLRenderer) {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -82,12 +84,12 @@ export class Post {
       uniforms: {
         tDiffuse: { value: null }, tDepth: { value: null }, tBloom: { value: null },
         uTexel: { value: new THREE.Vector2() }, uNear: { value: 0.1 }, uFar: { value: 1500 },
-        uBloom: { value: 0.6 }, uEdges: { value: 1 }, uUseBloom: { value: 1 }, uHype: { value: 0 }, uTime: { value: 0 }, uDebug: { value: 0 },
+        uBloom: { value: 0.6 }, uEdges: { value: 1 }, uFilter: { value: 0 }, uUseBloom: { value: 1 }, uHype: { value: 0 }, uTime: { value: 0 }, uDebug: { value: 0 },
       },
       vertexShader: FS_VERT,
       fragmentShader: /* glsl */ `
         uniform sampler2D tDiffuse, tDepth, tBloom;
-        uniform vec2 uTexel; uniform float uNear, uFar, uBloom, uEdges, uUseBloom, uHype, uTime, uDebug;
+        uniform vec2 uTexel; uniform float uNear, uFar, uBloom, uEdges, uUseBloom, uHype, uTime, uDebug, uFilter;
         varying vec2 vUv;
         float lin(float d) { float z = d * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear)); }
         vec3 sat(vec3 c, float s) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return mix(vec3(l), c, s); }
@@ -120,6 +122,27 @@ export class Post {
           float l = dot(col, vec3(0.299, 0.587, 0.114));
           col += vec3(0.025, -0.01, 0.045) * (1.0 - smoothstep(0.0, 0.3, l));
           col += vec3(0.02, 0.01, -0.015) * smoothstep(0.6, 1.0, l);
+          // --- photo-mode filters
+          if (uFilter > 0.5) {
+            float lf = dot(col, vec3(0.299, 0.587, 0.114));
+            vec2 fc = gl_FragCoord.xy;
+            if (uFilter < 1.5) {          // MANGA: posterised ink on paper with screen-tone dots
+              float dots = 0.5 + 0.5 * sin(fc.x * 0.9) * sin(fc.y * 0.9);
+              float tone = lf < 0.1 ? 0.0 : lf < 0.26 ? step(0.72, dots) : lf < 0.45 ? step(0.3, dots) : 1.0;
+              col = mix(vec3(0.08, 0.05, 0.12), vec3(0.97, 0.95, 0.9), tone);
+            } else if (uFilter < 2.5) {   // FILM: warm sepia, lifted blacks, grain
+              vec3 sep = vec3(lf * 1.07 + 0.04, lf * 0.92 + 0.03, lf * 0.72 + 0.02);
+              col = mix(col, sep, 0.75);
+              col = col * 0.88 + 0.06;
+              col += (fract(sin(dot(fc + uTime * 61.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.07;
+            } else if (uFilter < 3.5) {   // VIVID: big saturation and contrast
+              col = sat(col, 1.55);
+              col = mix(col, col * col * (3.0 - 2.0 * col), 0.6);
+            } else {                      // NEON NIGHT: split-tone indigo shadows, magenta highlights
+              col = mix(vec3(0.05, 0.04, 0.22), vec3(1.0, 0.35, 0.85), smoothstep(0.0, 0.9, lf)) * 0.55 + col * 0.65;
+              col += vec3(0.1, 0.9, 1.0) * smoothstep(0.75, 1.0, lf) * 0.25;
+            }
+          }
           // --- vignette
           vec2 q = vUv - 0.5;
           float v = smoothstep(0.85, 0.25, length(q * vec2(1.0, 0.8)));
@@ -190,6 +213,7 @@ export class Post {
     u.uEdges.value = this.settings.edges ? 1 : 0;
     u.uUseBloom.value = this.settings.bloom ? 1 : 0;
     u.uHype.value = this.hype;
+    u.uFilter.value = this.filter;
     u.uTime.value = t;
     this.quad.material = this.compMat;
     const fxaa = this.settings.fxaa ?? true;

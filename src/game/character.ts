@@ -125,7 +125,7 @@ export class CharacterModel {
   animator!: Animator;
 
   // ---- face: expressions + blinking ---------------------------------------------------
-  private face!: THREE.Mesh;
+  face!: THREE.Mesh;
   private faces = new Map<Expr, THREE.CanvasTexture>();
   private expr: Expr = 'open';
   private blinkIn = 1 + Math.random() * 3;

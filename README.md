@@ -136,6 +136,19 @@ counts how many crews have finished a trip. The logic is in `src/game/roadtrip.t
 - **One hazard or gimmick per court** (Skydeck's patrol drones, Canal's geyser and barges, Shrine's on-beat taiko and parade float,
   Shotengai's delivery truck, Cloudreach's wind gusts and sky-skiff, Daybreak's delivery van)
 
+## Replays and photo mode
+
+**Instant replays:** after a highlight (alley-oops, Funk shots and buzzer-beaters always; other dunks and threes if
+there hasn't been a replay in the last 25 s) the game shows a letterboxed replay before the inbound: a broadcast
+camera anchored beside the rim for dunks, riding the ball's arc for jump shots, slowing to a third speed through the
+finish, with the effects and sounds re-fired. Any button skips it. Settings → REPLAYS: Highlights / All / Off.
+The recorder (`src/game/replay.ts`) keeps a rolling buffer of what was drawn (every skater's joints, hair and gear,
+face and shadow, the ball, moving hazards) rather than re-simulating, since the match is full of random rolls.
+
+**Photo mode** (pause menu): a free camera over the frozen match. WASD to fly, mouse to look (click to lock), Space /
+Shift up and down, E / Q or the wheel to zoom, K to cycle filters (Manga, Film, Vivid, Neon Night), H to show the
+gameplay markers, R to reset, J or click to save a PNG (without the HUD), Esc to go back. Gamepad and touch work too.
+
 ## Readability
 
 The game keeps one message on screen at a time. Banners are ranked (score and match flow, then blocks, stuffs and
