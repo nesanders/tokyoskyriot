@@ -136,7 +136,8 @@ async function main() {
             g.update(1 / 60);
             if (k % 6 === 0) g.sync(0.1);
             const h = g.human;
-            if (k > 60 * 5 && h.state === 'air' && h.airTime < 0.12 && !h.hasBall(g) && h.airLeft(g) > 0.95) {
+            const alone = g.skaters.every((o2) => o2 === h || Math.hypot(o2.pos.x - h.pos.x, o2.pos.z - h.pos.z) > 5);
+            if (k > 60 * 5 && h.state === 'air' && h.airTime < 0.12 && !h.hasBall(g) && h.airLeft(g) > 0.95 && (alone || k > 60 * 80)) {
               g.sync(1 / 60);
               const st = h.style, w = st.weights;
               st.weights = { [s.trick]: 1e6 };
@@ -269,10 +270,10 @@ async function main() {
 
   // silent animated WebP teaser for the README: a second from each court clip
   let t = 0; const picks = [];
-  for (const s of SEGMENTS) { if (s.kind === 'court') picks.push(t + 1.2); t += s.secs; }
+  for (const s of SEGMENTS) { if (['court', 'trick', 'replay'].includes(s.kind)) picks.push(t + (s.kind === 'replay' ? 2.5 : 1.2)); t += s.secs; }
   const sel = picks.map((p) => `between(t,${p.toFixed(2)},${(p + 1.3).toFixed(2)})`).join('+');
   const gif = path.join(ROOT, 'docs/sizzle.webp');
-  ff(['-i', mp4, '-vf', `select='${sel}',setpts=N/(12*TB),fps=12,scale=480:-1:flags=lanczos`, '-an', '-c:v', 'libwebp_anim', '-quality', '50', '-compression_level', '6', '-loop', '0', gif]);
+  ff(['-i', mp4, '-vf', `select='${sel}',setpts=N/(10*TB),fps=10,scale=440:-1:flags=lanczos`, '-an', '-c:v', 'libwebp_anim', '-quality', '40', '-compression_level', '6', '-loop', '0', gif]);
   for (const f of [mp4, gif]) console.log(`${path.relative(ROOT, f)}  ${(fs.statSync(f).size / 1e6).toFixed(1)} MB`);
 }
 

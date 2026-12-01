@@ -8,7 +8,7 @@ Runs in the browser on keyboard, gamepad or touch.
 
 [![Sizzle reel](docs/sizzle.webp)](docs/sizzle.mp4)
 
-**[Watch the sizzle reel with music](docs/sizzle.mp4)**
+**[Watch the 40-second sizzle reel with music](docs/sizzle.mp4)**
 
 ![Title screen over Shibuya Skydeck](docs/screenshots/title.jpg)
 
