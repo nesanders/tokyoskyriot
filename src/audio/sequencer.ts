@@ -150,6 +150,15 @@ export class Sequencer {
     return Math.max(0, (this.abs - sinceNext) / 4);
   }
 
+  /** where playback is: section name, bar within it, and progress through the whole song (0..1) */
+  get position() {
+    const t = this.track;
+    if (!t) return { section: '', bar: 0, bars: 0, songT: 0 };
+    const total = t.song.reduce((n, s) => n + s.bars, 0);
+    const before = t.song.slice(0, this.section).reduce((n, s) => n + s.bars, 0);
+    return { section: t.song[this.section].name, bar: this.bar, bars: t.song[this.section].bars, songT: (before + this.bar + this.step / 16) / total };
+  }
+
   get stepDur() { return 60 / (this.track?.bpm ?? 120) / 4; }
 
   /** Time of the next beat (quarter note) for quantised stingers. */

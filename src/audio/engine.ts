@@ -34,6 +34,8 @@ export class AudioEngine {
   music: GainNode;
   sfx: GainNode;
   musicFilter: BiquadFilterNode;
+  /** tap on the master bus (jukebox visualiser) */
+  analyser: AnalyserNode;
   channels: Record<string, Channel> = {};
   private delayIn: GainNode;
   private verbIn: GainNode;
@@ -52,6 +54,8 @@ export class AudioEngine {
     const lim = c.createDynamicsCompressor();
     lim.threshold.value = -2.5; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.08; lim.knee.value = 0;
     this.master.connect(comp).connect(lim).connect(c.destination);
+    this.analyser = c.createAnalyser(); this.analyser.fftSize = 512; this.analyser.smoothingTimeConstant = 0.72;
+    this.master.connect(this.analyser);
 
     this.music = c.createGain(); this.music.gain.value = this.musicVolume;
     this.musicFilter = c.createBiquadFilter(); this.musicFilter.type = 'lowpass'; this.musicFilter.frequency.value = 20000; this.musicFilter.Q.value = 0.8;

@@ -23,6 +23,7 @@ import { beatClock } from './game/anim';
 import { AudioEngine } from './audio/engine';
 import { Sequencer } from './audio/sequencer';
 import { ALL_TRACKS, MATCH_TRACKS, RADIO_888 } from './audio/tracks';
+import type { Track } from './audio/sequencer';
 import { GAME_TITLE, GAME_SUBTITLE, MATCH, COLORS } from './config';
 
 // ---------------------------------------------------------------------------
@@ -406,10 +407,70 @@ function mainMenu() {
       { label: tripLabel(), action: roadTripMenu },
       { label: 'FREE SKATE', action: () => crewMenu('freeskate') },
       { label: 'HOW TO PLAY', action: () => howTo(mainMenu) },
+      { label: 'JUKEBOX', action: () => jukebox(mainMenu) },
       { label: 'SETTINGS', action: () => settingsMenu(mainMenu) },
     ],
     footer: `${TEAMS.length} CREWS • ${ARENAS.length} COURTS • ${tripsDone().length}/${TEAMS.length} ROAD TRIPS DONE`,
   });
+}
+
+// ---------------------------------------------------------------------------
+// jukebox: every track in the soundtrack, with a live spectrum
+// ---------------------------------------------------------------------------
+/** what plays behind the menus (the jukebox pick sticks until reload) */
+let menuTrack = RADIO_888;
+let jukeT = 0;
+function jukebox(back: () => void) {
+  const COURT: Record<string, string> = { skydeck: 'skydeck', neon: 'canal', radio: 'street', matsuri: 'shrine', skyward: 'isle', morning: 'daybreak' };
+  const court = (tid: string) => (tid === 'radio' ? 'MENU THEME · ' : '') + (ARENAS.find((a) => a.id === COURT[tid])?.name ?? '');
+  const cur = () => (music?.playing ? music.track : null);
+  const play = (t: Track) => { menuTrack = t; music?.start(t); };
+  menu.show({
+    title: 'JUKEBOX', cls: 'settings jukebox',
+    startAt: Math.max(0, ALL_TRACKS.indexOf(cur() ?? menuTrack)),
+    html: `<div class="jbox"><canvas width="560" height="190"></canvas><div class="jnow"><b></b><i></i><em><u></u></em><span></span></div></div>`,
+    items: [
+      ...ALL_TRACKS.map((t) => ({ label: `<span class="jt">${t.title}</span><span class="ja">${t.artist} · ${t.bpm} BPM · ${court(t.id)}</span>`, action: () => play(t) })),
+      { label: 'BACK', action: () => { jukeT = 0; back(); } },
+    ],
+    back: () => { jukeT = 0; back(); },
+    footer: audio ? 'SELECT A TRACK TO PLAY IT · IT KEEPS PLAYING IN THE MENUS' : 'AUDIO IS UNAVAILABLE IN THIS BROWSER',
+  });
+  const id = ++jukeT;
+  const cv = menu.root.querySelector<HTMLCanvasElement>('.jbox canvas')!;
+  const cx = cv.getContext('2d')!;
+  const bins = new Uint8Array(audio?.analyser.frequencyBinCount ?? 256);
+  const peaks = new Float32Array(40);
+  const draw = () => {
+    if (jukeT !== id || !menu.open) return;
+    requestAnimationFrame(draw);
+    const t = cur();
+    menu.root.querySelectorAll('.mitem').forEach((r, i) => r.classList.toggle('playing', ALL_TRACKS[i] === t));
+    const now = menu.root.querySelector('.jnow')!;
+    now.querySelector('b')!.textContent = t ? t.title : 'STOPPED';
+    now.querySelector('i')!.textContent = t ? t.artist : '';
+    const pos = music?.position;
+    now.querySelector('span')!.textContent = t && pos ? `${pos.section.toUpperCase()} · BAR ${pos.bar + 1}/${pos.bars}` : '';
+    (now.querySelector('u') as HTMLElement).style.width = `${((pos?.songT ?? 0) * 100).toFixed(1)}%`;
+    const W = cv.width, H = cv.height, N = peaks.length;
+    cx.clearRect(0, 0, W, H);
+    if (audio) audio.analyser.getByteFrequencyData(bins);
+    const beat = music?.playing ? music.beats % 1 : 0;
+    const bw = W / N;
+    for (let i = 0; i < N; i++) {
+      // log-spaced bins: bass on the left
+      const lo = Math.floor(Math.pow(bins.length * 0.7, i / N)), hi = Math.max(lo + 1, Math.floor(Math.pow(bins.length * 0.7, (i + 1) / N)));
+      let v = 0; for (let k = lo; k < hi; k++) v = Math.max(v, bins[k]);
+      const h = (v / 255) * (H - 14);
+      peaks[i] = Math.max(peaks[i] - 1.4, h);
+      const hue = 320 - (i / N) * 140;
+      cx.fillStyle = `hsl(${hue} 95% ${58 + (1 - beat) * 8}%)`;
+      cx.fillRect(i * bw + 2, H - h, bw - 4, h);
+      cx.fillStyle = '#fffbe0';
+      cx.fillRect(i * bw + 2, H - peaks[i] - 5, bw - 4, 3);
+    }
+  };
+  requestAnimationFrame(draw);
 }
 
 // QWERTY diagram for the selected layout: keys under the left hand in cyan, right hand in pink
@@ -679,7 +740,7 @@ function quitToMenu(next: () => void = mainMenu) {
   input.exitPointerLock();
   hud.show(false);
   touch.show(false);
-  music?.start(RADIO_888);
+  music?.start(menuTrack);
   next();
 }
 
