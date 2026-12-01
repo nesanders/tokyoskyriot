@@ -82,7 +82,7 @@ async function main() {
         const h = window.__reelTrick, o = window.__oop;
         if (side && h && o.game) {
           // slow-motion side-on shot that orbits a little, so flips and rolls read clearly
-          const c = o.game.camera.cam, W = o.game.world, R = 5.2;
+          const c = o.game.camera.cam, W = o.game.world, R = 3.8;
           if (window.__reelAng === undefined) {
             // the clearest side-on angle: nothing solid and no other skater between the lens and the trick
             let best = -1e9;
