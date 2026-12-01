@@ -76,6 +76,7 @@ export class Menu {
         : `<span class="ml">${it.label}</span>`;
       row.addEventListener('mouseenter', () => { if (this.sel !== i) { this.sel = i; this.refresh(); this.onMove?.(); } });
       row.addEventListener('click', (e) => {
+        if (this.lockT > 0) return; // the tap that opened this screen must not also pick an item
         const d = (e.target as HTMLElement).dataset.d;
         this.sel = i;
         if (d && it.change) { it.change(parseInt(d, 10)); this.refresh(); this.onMove?.(); return; }
@@ -91,7 +92,10 @@ export class Menu {
   private lastFocus = -1;
   refresh() {
     if (!this.screen) return;
-    if (this.sel !== this.lastFocus) { this.lastFocus = this.sel; this.screen.items[this.sel]?.focus?.(); }
+    if (this.sel !== this.lastFocus) {
+      this.lastFocus = this.sel; this.screen.items[this.sel]?.focus?.();
+      (this.root.querySelectorAll('.mitem')[this.sel] as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' });
+    }
     const rows = this.root.querySelectorAll('.mitem');
     rows.forEach((r, i) => {
       r.classList.toggle('sel', i === this.sel);

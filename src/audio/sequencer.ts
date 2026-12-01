@@ -178,6 +178,10 @@ export class Sequencer {
     const t = this.track!;
     const ctx = this.eng.ctx;
     const ahead = ctx.currentTime + 0.14;
+    // background tabs throttle timers to ~1 s: skip what was missed instead of firing it all at once
+    if (this.nextTime < ctx.currentTime - 0.05) {
+      while (this.nextTime < ctx.currentTime + 0.02) this.advance();
+    }
     while (this.nextTime < ahead) {
       this.schedule(this.nextTime);
       this.advance();

@@ -38,7 +38,15 @@ const defaults: Settings = { quality: 0, music: 8, sfx: 9, invertY: false, diffi
 const SPEEDS = [['SLOW', 0.7], ['NORMAL', 0.8], ['FAST', 1.0]] as const;
 const REPLAYS = ['HIGHLIGHTS', 'ALL', 'OFF'] as const;
 function loadSettings(): Settings {
-  try { return { ...defaults, ...JSON.parse(localStorage.getItem('skyriot.settings') || '{}') }; } catch { return { ...defaults }; }
+  let s: Settings;
+  try { s = { ...defaults, ...JSON.parse(localStorage.getItem('skyriot.settings') || '{}') }; } catch { s = { ...defaults }; }
+  // saves from older versions (or hand edits) may hold indices that no longer exist
+  const idx = (k: 'quality' | 'difficulty' | 'length' | 'replays' | 'speed' | 'keys' | 'music' | 'sfx', n: number) => {
+    const v = s[k];
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v >= n) (s as unknown as Record<string, number>)[k] = defaults[k];
+  };
+  idx('quality', 4); idx('difficulty', 3); idx('length', LENGTHS.length); idx('replays', REPLAYS.length); idx('speed', SPEEDS.length); idx('keys', 4); idx('music', 11); idx('sfx', 11);
+  return s;
 }
 function saveSettings(s: Settings) { try { localStorage.setItem('skyriot.settings', JSON.stringify(s)); } catch { /* private mode */ } }
 const settings = loadSettings();
@@ -48,7 +56,25 @@ const coach = new Coach((t) => hud.setHint(t));
 // boot
 // ---------------------------------------------------------------------------
 const app = document.getElementById('app')!;
-const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false });
+/** full-screen message for unrecoverable problems (no WebGL, lost GPU context) */
+function fatal(msg: string) {
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;inset:0;z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center;background:#1a0f3d;color:#fffbe0;font:16px/1.5 sans-serif';
+  d.innerHTML = `<div style="font:28px 'Bungee',sans-serif;color:#ffd400">TOKYO SKY RIOT</div><div style="max-width:440px">${msg}</div><button style="font:16px 'Bungee',sans-serif;padding:10px 22px;border:3px solid #14082b;background:#ff2e88;color:#fffbe0;cursor:pointer">RELOAD</button>`;
+  d.querySelector('button')!.addEventListener('click', () => location.reload());
+  document.body.appendChild(d);
+}
+let renderer: THREE.WebGLRenderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false });
+} catch (e) {
+  fatal('This game needs WebGL, which this browser or device has turned off. Try another browser, or enable hardware acceleration in your browser settings.');
+  throw e;
+}
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  fatal('The graphics driver reset (this can happen when a phone runs low on memory, or after sleep). Reload to keep playing.');
+});
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setSize(innerWidth, innerHeight);
 app.appendChild(renderer.domElement);
@@ -667,6 +693,11 @@ let photoWheel = 0;
 window.addEventListener('wheel', (e) => { if (photo.on) { photoWheel += Math.sign(e.deltaY); e.preventDefault(); } }, { passive: false });
 const photoKeys = new Set<string>();
 window.addEventListener('keyup', (e) => photoKeys.delete(e.code));
+window.addEventListener('blur', () => photoKeys.clear());
+// hiding the tab mid-match pauses it (timers and audio are throttled in the background)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && game && !game.paused && !menu.open && !photo.on && game.state !== 'end') pauseMenu();
+});
 window.addEventListener('keydown', (e) => {
   if (photo.on) photoKeys.add(e.code);
   if (!photo.on || e.repeat) return;

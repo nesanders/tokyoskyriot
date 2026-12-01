@@ -149,7 +149,8 @@ table.ctrl td:first-child { color: var(--cya); }
 .b-track { right: 150px; bottom: 214px; background: #ffb46a; width: 52px; height: 52px; font-size: 10px; }
 .b-pause { right: 16px; top: 16px; width: 44px; height: 44px; background: var(--cream); font-size: 14px; }
 
-@media (max-width: 700px) {
+/* phones, portrait or landscape */
+@media (max-width: 700px), (max-height: 500px) {
   .scoreboard { top: 6px; }
   .tname { display: none; }
   .tscore { font-size: 26px; }
@@ -326,3 +327,14 @@ table.ctrl td:first-child { color: var(--cya); }
 .jnow em { position: relative; display: block; height: 6px; background: rgba(255,255,255,.15); border-radius: 3px; overflow: hidden; }
 .jnow u { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #ff2e88, #ffd400); }
 .menu.jukebox .mtitle { margin-bottom: 18px; }
+.menu.settings .mfoot { grid-column: 1 / -1; }
+/* phones: the travel map sits above the panel instead of over the crew cards */
+@media (max-width: 700px), (max-height: 520px) {
+  .jmap { position: relative; top: auto; right: auto; width: min(260px, 70vw); margin: 0 auto 8px; }
+  .menu.jukebox .jbox canvas { max-height: 90px; }
+}
+/* menus taller than the screen scroll instead of clipping their top */
+.menu { overflow-y: auto; overscroll-behavior: contain; }
+@media (max-width: 700px), (max-height: 520px) {
+  .menu, .menu.crewsel { align-items: flex-start; padding-top: 2vh; padding-bottom: 2vh; }
+}
