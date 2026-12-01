@@ -21,6 +21,8 @@ export const emptyIntent = (): Intent => ({
 });
 
 export interface GameCtx {
+  /** simulation seconds per real second (game speed / slow motion) */
+  readonly timeScale?: number;
   world: World;
   ball: Ball;
   skaters: Skater[];

@@ -319,14 +319,14 @@ table.ctrl td:first-child { color: var(--cya); }
 .menu.jukebox .mitem .ml { display: flex; flex-direction: column; }
 .menu.jukebox .ja { font-family: sans-serif; font-size: 11px; letter-spacing: .04em; opacity: .75; }
 .menu.jukebox .mitem.playing .jt::before { content: '▶ '; color: #ffd400; }
-.jbox canvas { display: block; width: 100%; max-width: 560px; height: auto; aspect-ratio: 560 / 190; }
+.jbox canvas { display: block; width: 100%; height: auto; aspect-ratio: 560 / 190; }
 .jnow { display: grid; gap: 4px; margin-top: 10px; font-family: 'Bungee', sans-serif; }
 .jnow b { font-size: clamp(18px, 2.4vw, 30px); color: #ffd400; font-weight: normal; }
 .jnow i { font-style: normal; font-size: 13px; color: #fffbe0; }
 .jnow span { font-family: sans-serif; font-size: 12px; opacity: .75; letter-spacing: .06em; }
 .jnow em { position: relative; display: block; height: 6px; background: rgba(255,255,255,.15); border-radius: 3px; overflow: hidden; }
 .jnow u { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #ff2e88, #ffd400); }
-.menu.jukebox .mtitle { margin-bottom: 18px; }
+.menu.settings .mtitle { justify-self: start; transform-origin: left bottom; }
 .menu.settings .mfoot { grid-column: 1 / -1; }
 /* phones: the travel map sits above the panel instead of over the crew cards */
 @media (max-width: 700px), (max-height: 520px) {

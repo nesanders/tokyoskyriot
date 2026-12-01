@@ -1018,7 +1018,8 @@ export class Skater {
     const left = this.rotLeft;
     if (left > 0) {
       // all axes advance together so combined tricks (corks, mistys) finish at once
-      const k = Math.min(1, (this.rotRate * dt) / left);
+      // rotation is paced in simulation time, like the flight it has to fit inside
+      const k = Math.min(1, (this.rotRate * dt * (ctx.timeScale ?? 1)) / left);
       this.spin += (this.spinTarget - this.spin) * k;
       this.flip += (this.flipTarget - this.flip) * k;
       this.roll += (this.rollTarget - this.roll) * k;

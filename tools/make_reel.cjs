@@ -29,16 +29,18 @@ const onlyAudio = process.argv.includes('--audio-only');
 // --skip-frames --dir=<frames>: reuse rendered frames, record music and assemble
 const skipFrames = process.argv.includes('--skip-frames');
 
-// [kind, seconds, track index in ALL_TRACKS, section, extra]
+// kinds: title | court (live action) | trick (slow-motion side shot of a forced trick) |
+//        replay (a broadcast highlight replay) | jukebox | setup (crew select) | trip (road-trip map) | end
 // tracks: 0 Skydeck Bounce, 1 Neon Express, 2 Radio 88.8, 3 Matsuri Breaks, 4 Skyward Sails, 5 Morning Slope
 const SEGMENTS = [
-  { kind: 'title', secs: 3.5, track: 2, section: 'B' },
-  { kind: 'court', secs: 4.5, track: 0, section: 'B', court: 'skydeck', a: 'raiders', b: 'koi', name: 'SHIBUYA SKYDECK', song: 'Skydeck Bounce' },
-  { kind: 'court', secs: 4.5, track: 3, section: 'B', court: 'shrine', a: 'foxes', b: 'glory', name: 'MATSURI SHRINE', song: 'Matsuri Breaks' },
-  { kind: 'court', secs: 4.5, track: 1, section: 'B', court: 'canal', a: 'koi', b: 'shutters', name: 'CANAL UNDERPASS', song: 'Neon Express' },
-  { kind: 'court', secs: 4.5, track: 4, section: 'B', court: 'isle', a: 'kites', b: 'raiders', name: 'CLOUDREACH ISLE', song: 'Skyward Sails' },
-  { kind: 'court', secs: 4.5, track: 2, section: 'C', court: 'street', a: 'shutters', b: 'foxes', name: 'HARBOR SHOTENGAI', song: 'Radio 88.8' },
-  { kind: 'court', secs: 4.5, track: 5, section: 'B', court: 'daybreak', a: 'glory', b: 'kites', name: 'DAYBREAK HEIGHTS', song: 'Morning Slope' },
+  { kind: 'title', secs: 3, track: 2, section: 'B' },
+  { kind: 'court', secs: 4, track: 0, section: 'B', court: 'skydeck', a: 'raiders', b: 'koi', name: 'SHIBUYA SKYDECK', song: 'Skydeck Bounce' },
+  { kind: 'trick', secs: 3.5, track: 3, section: 'B', court: 'shrine', a: 'foxes', b: 'glory', trick: 'misty', name: 'MATSURI SHRINE', song: 'Matsuri Breaks', cap: 'FLIPS · CORKS · MISTYS' },
+  { kind: 'court', secs: 4, track: 1, section: 'B', court: 'canal', a: 'koi', b: 'shutters', name: 'CANAL UNDERPASS', song: 'Neon Express' },
+  { kind: 'trick', secs: 3.5, track: 4, section: 'B', court: 'isle', a: 'kites', b: 'raiders', trick: 'airflare', name: 'CLOUDREACH ISLE', song: 'Skyward Sails', cap: 'EVERY SKATER HAS A STYLE' },
+  { kind: 'replay', secs: 5, track: 2, section: 'C', court: 'street', a: 'shutters', b: 'foxes', name: 'INSTANT REPLAY', song: 'Radio 88.8' },
+  { kind: 'court', secs: 4, track: 5, section: 'B', court: 'daybreak', a: 'glory', b: 'kites', name: 'DAYBREAK HEIGHTS', song: 'Morning Slope' },
+  { kind: 'jukebox', secs: 2.5, track: 3, section: 'B' },
   { kind: 'setup', secs: 3, track: 0, section: 'C' },
   { kind: 'trip', secs: 3, track: 0, section: 'C2' },
   { kind: 'end', secs: 3.5, track: 0, section: 'B4' },
@@ -73,12 +75,39 @@ async function main() {
   if (!onlyAudio && !skipFrames) {
     let n = 0;
     // advance everything by one video frame and grab it
-    const shoot = async () => {
-      await page.evaluate((dtMs) => {
+    const shoot = async (side = false) => {
+      await page.evaluate(([dtMs, side]) => {
         window.__reelT += dtMs;
         window.__oop.tick(window.__reelT);
+        const h = window.__reelTrick, o = window.__oop;
+        if (side && h && o.game) {
+          // slow-motion side-on shot that orbits a little, so flips and rolls read clearly
+          const c = o.game.camera.cam, W = o.game.world, R = 5.2;
+          if (window.__reelAng === undefined) {
+            // the clearest side-on angle: nothing solid and no other skater between the lens and the trick
+            let best = -1e9;
+            for (let i = 0; i < 16; i++) {
+              const a = i * Math.PI / 8;
+              let sc = -Math.abs(Math.cos(a - h.facing)) * 2; // prefer side-on
+              for (let t = 0.15; t <= 1; t += 0.085) {
+                const x = h.pos.x + Math.sin(a) * R * t, z = h.pos.z + Math.cos(a) * R * t, y = h.pos.y + 1 + 0.2 * t;
+                if (W.groundAt(x, z) > y - 0.3) sc -= 6;
+                if (x < W.minX || x > W.maxX || z < W.minZ || z > W.maxZ) sc -= 6;
+                for (const s of o.game.skaters) if (s !== h && Math.hypot(s.pos.x - x, s.pos.z - z) < 1.2 && Math.abs(s.pos.y - h.pos.y) < 2.5) sc -= 3;
+              }
+              if (sc > best) { best = sc; window.__reelAng = a; }
+            }
+          }
+          const a = window.__reelAng + Math.sin(window.__reelT / 1400) * 0.25;
+          const want = new o.THREE.Vector3(h.pos.x + Math.sin(a) * R, h.pos.y + 1.1, h.pos.z + Math.cos(a) * R);
+          want.y = Math.max(want.y, W.groundAt(want.x, want.z) + 0.6);
+          window.__reelCam = window.__reelCam ? window.__reelCam.lerp(want, 0.25) : want.clone();
+          c.position.copy(window.__reelCam); c.lookAt(h.pos.x, h.pos.y + 0.9, h.pos.z);
+          if (c.fov !== 55) { c.fov = 55; c.updateProjectionMatrix(); }
+          o.post.render(o.scene, c, window.__reelT / 1000);
+        } else { window.__reelCam = null; window.__reelAng = undefined; }
         for (const a of document.getAnimations()) { if (a.playState !== 'paused') a.pause(); a.currentTime = (Number(a.currentTime) || 0) + dtMs; }
-      }, 1000 / FPS);
+      }, [1000 / FPS, side]);
       await page.screenshot({ path: path.join(framesDir, `f${String(n++).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 92 });
     };
     const caption = (a, b) => page.evaluate(([a, b]) => {
@@ -94,14 +123,66 @@ async function main() {
       console.log(`${seg.kind} ${seg.court ?? ''} (${frames} frames)`);
       if (seg.kind === 'title' || seg.kind === 'end') {
         if (seg.kind === 'end') await page.evaluate(() => { const o = window.__oop; o.quitToMenu(); o.setArena('isle'); document.querySelector('.menu').style.visibility = 'hidden'; });
-        await caption(seg.kind === 'end' ? 'END' : '', '<div class="e1">TOKYO SKY RIOT</div><div class="e2">street hoops on wheels</div><div class="e3">6 COURTS · 6 CREWS · 6 TRACKS · PLAYS IN YOUR BROWSER</div>');
+        await caption(seg.kind === 'end' ? 'END' : '', '<div class="e1">TOKYO SKY RIOT</div><div class="e2">street hoops on wheels</div><div class="e3">6 COURTS · 6 CREWS · 23 AIR TRICKS · PLAYS IN YOUR BROWSER</div>');
+      } else if (seg.kind === 'trick') {
+        await caption('', '');
+        const ok = await page.evaluate((s) => {
+          const o = window.__oop;
+          o.settings.arena = s.court; o.settings.team = s.a; o.settings.rival = s.b; o.setArena(s.court);
+          o.startGame('match');
+          const g = o.game; g.autopilot = true; g.o.replays = 'off';
+          // fast-forward to a big air just after take-off, without the ball
+          for (let k = 0; k < 60 * 90; k++) {
+            g.update(1 / 60);
+            if (k % 6 === 0) g.sync(0.1);
+            const h = g.human;
+            if (k > 60 * 5 && h.state === 'air' && h.airTime < 0.12 && !h.hasBall(g) && h.airLeft(g) > 0.95) {
+              g.sync(1 / 60);
+              const st = h.style, w = st.weights;
+              st.weights = { [s.trick]: 1e6 };
+              h.airTrickIds = [];
+              h.doTrick(g);
+              st.weights = w;
+              g.o.timeScale = 0.35; // slow motion
+              window.__reelTrick = h;
+              for (const a of document.getAnimations()) { try { a.finish(); } catch { /* looping */ } }
+              return true;
+            }
+          }
+          return false;
+        }, seg);
+        if (!ok) console.log('  (no big air found)');
+        await caption(seg.cap, seg.song);
+      } else if (seg.kind === 'replay') {
+        await caption('', '');
+        await page.evaluate((s) => {
+          const o = window.__oop;
+          o.settings.arena = s.court; o.settings.team = s.a; o.settings.rival = s.b; o.setArena(s.court);
+          o.startGame('match');
+          const g = o.game; g.autopilot = true; g.o.replays = 'all';
+          for (let k = 0; k < 60 * 150 && !g.replay.playing; k++) { g.update(1 / 60); if (k % 6 === 0) g.sync(0.1); }
+          for (const a of document.getAnimations()) { try { a.finish(); } catch { /* looping */ } }
+        }, seg);
+        await caption(seg.name, seg.song);
+      } else if (seg.kind === 'jukebox') {
+        await caption('', '');
+        await page.evaluate(async () => {
+          const o = window.__oop;
+          o.quitToMenu(); o.setArena('shrine');
+          const tracks = await import('/src/audio/tracks.ts');
+          o.music.start(tracks.ALL_TRACKS[3]);
+          for (let i = 0; i < 15; i++) { window.__reelT += 1000 / 30; o.tick(window.__reelT); } // past the menu's input lock
+          [...document.querySelectorAll('.menu .mitem')].find((e) => /JUKEBOX/.test(e.textContent)).click();
+        });
+        await page.waitForTimeout(400);
+        await page.evaluate(() => { window.__oop.menu?.refresh?.(); });
       } else if (seg.kind === 'court') {
         await caption('', '');
         await page.evaluate((s) => {
           const o = window.__oop;
           o.settings.arena = s.court; o.settings.team = s.a; o.settings.rival = s.b; o.setArena(s.court);
           o.startGame('match');
-          const g = o.game; g.autopilot = true;
+          const g = o.game; g.autopilot = true; g.o.replays = 'off';
           // fast-forward (unrendered) to a moment with the player flying, grinding or dunking
           for (let k = 0; k < 60 * 45; k++) {
             g.update(1 / 60);
@@ -111,7 +192,7 @@ async function main() {
           }
           g.sync(1 / 60);
           // banners fired during the fast-forward have played out
-          for (const a of document.getAnimations()) a.finish();
+          for (const a of document.getAnimations()) { try { a.finish(); } catch { /* looping */ } }
         }, seg);
         await caption(seg.name, seg.song);
       } else if (seg.kind === 'setup') {
@@ -125,7 +206,10 @@ async function main() {
           window.__oop.roadTripMenu();
         });
       }
-      for (let i = 0; i < frames; i++) await shoot();
+      if (seg.kind === 'trick') {
+        for (let i = 0; i < frames; i++) await shoot(true);
+        await page.evaluate(() => { window.__reelTrick = null; });
+      } else for (let i = 0; i < frames; i++) await shoot();
     }
     console.log(`${n} frames in ${framesDir}`);
   }
