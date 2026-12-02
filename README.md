@@ -4,7 +4,7 @@
 quarter pipes and throw down air dunks on six courts across Japan, each with its own soundtrack.
 Runs in the browser on keyboard, gamepad or touch.
 
-### ▶ [Play it in your browser](https://nesanders.github.io/tokyoskyriot/)
+### ▶ [Play it in your browser](https://nsanders.me/tokyoskyriot/)
 
 [![Sizzle reel](docs/sizzle.webp)](docs/sizzle.mp4)
 
@@ -150,9 +150,10 @@ npm run check      # typecheck, data checks, build, and an AI-vs-AI match on eve
 on page errors, NaNs, skaters stuck or out of bounds, a dead ball, a court where nobody scores, GPU memory growing
 between matches, and skates or bodies clipping into the scenery.
 
-**Deploying:** `.github/workflows/pages.yml` builds every push and publishes the default branch to GitHub Pages.
-Turn it on once under **Settings → Pages → Source: GitHub Actions**. The build uses relative paths, so it works from
-any subpath.
+**Deploying:** the live site is https://nsanders.me/tokyoskyriot/. `.github/workflows/pages.yml` builds every push
+and publishes the default branch to GitHub Pages. This needs **Settings → Pages → Build and deployment → Source:
+GitHub Actions**. With "Deploy from a branch", Pages serves the unbuilt source and the page stays blank. The build
+uses relative paths, so it works from any subpath.
 
 **Sizzle reel:** `node tools/make_reel.cjs` renders `docs/sizzle.mp4` and `docs/sizzle.webp` from the game itself,
 frame by frame (needs `npm run dev` running, Playwright and ffmpeg).
