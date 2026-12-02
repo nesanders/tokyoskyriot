@@ -304,6 +304,68 @@ const whoosh = () => render(0.45, (c) => {
 });
 
 
+// --- on-court player sounds ---------------------------------------------------------
+// Short, percussive and mostly noise-based so they never clash with a track's key, and kept out
+// of the bass/kick band: the music carries the low end, these carry the action.
+const noiseHit = (c: OfflineAudioContext, t0: number, len: number, type: BiquadFilterType, f: number, q: number, peak: number, seed: number, attack = 0.001) => {
+  const n = c.createBufferSource(); n.buffer = noiseBuffer(c, len + 0.02, seed);
+  const bq = c.createBiquadFilter(); bq.type = type; bq.frequency.value = f; bq.Q.value = q;
+  const g = c.createGain(); env(g, t0, attack, peak, len);
+  n.connect(bq).connect(g).connect(c.destination); n.start(t0);
+};
+const knock = (c: OfflineAudioContext, t0: number, f0: number, f1: number, len: number, peak: number) => {
+  const o = c.createOscillator(); o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f1, t0 + len * 0.6);
+  const g = c.createGain(); env(g, t0, 0.001, peak, len);
+  o.connect(g).connect(c.destination); o.start(t0); o.stop(t0 + len + 0.01);
+};
+/** ollie: wheels snap off the ground — a dry click and a woody knock */
+const sfxPop = () => render(0.12, (c) => { noiseHit(c, 0, 0.012, 'highpass', 2500, 0.7, 0.9, 61); knock(c, 0.002, 420, 170, 0.07, 0.7); });
+/** landing: urethane slap on the deck */
+const sfxWheels = () => render(0.2, (c) => { noiseHit(c, 0, 0.09, 'bandpass', 1300, 0.6, 1, 62); noiseHit(c, 0.012, 0.05, 'bandpass', 3800, 1.2, 0.4, 63); knock(c, 0, 180, 95, 0.09, 0.5); });
+/** ball into hands: a leather smack */
+const sfxCatch = () => render(0.1, (c) => { noiseHit(c, 0, 0.05, 'bandpass', 800, 1.1, 1, 64); noiseHit(c, 0, 0.02, 'highpass', 3000, 0.7, 0.35, 65); knock(c, 0, 260, 150, 0.05, 0.45); });
+/** shot release: fingertips flick the ball */
+const sfxFlick = () => render(0.08, (c) => { noiseHit(c, 0, 0.03, 'bandpass', 2400, 1.4, 2.6, 66); noiseHit(c, 0.018, 0.04, 'bandpass', 1100, 1, 1.3, 67); });
+/** block: a hard swat with a crack on top */
+const sfxSwat = () => render(0.22, (c) => {
+  noiseHit(c, 0, 0.012, 'highpass', 3500, 0.7, 1, 68);
+  const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 0.2, 69);
+  const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 0.8;
+  const g = c.createGain(); env(g, 0, 0.001, 1, 0.14);
+  n.connect(bp).connect(shaper(c, 3)).connect(g).connect(c.destination); n.start(0);
+  knock(c, 0, 240, 120, 0.1, 0.6);
+});
+/** skate skid / defensive shuffle: a short rubber squeak */
+const sfxSqueak = () => render(0.16, (c) => {
+  const o = c.createOscillator(); o.type = 'triangle';
+  o.frequency.setValueAtTime(2300, 0); o.frequency.linearRampToValueAtTime(3100, 0.12);
+  const lfo = c.createOscillator(); lfo.frequency.value = 75; const lg = c.createGain(); lg.gain.value = 260;
+  lfo.connect(lg).connect(o.frequency);
+  const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2800; bp.Q.value = 2;
+  const g = c.createGain(); env(g, 0, 0.01, 0.8, 0.13);
+  o.connect(bp).connect(g).connect(c.destination); o.start(0); lfo.start(0); o.stop(0.16); lfo.stop(0.16);
+  noiseHit(c, 0, 0.12, 'bandpass', 2000, 2, 0.25, 70, 0.01);
+});
+/** boost kicking in: a rising rush of air */
+const sfxJet = () => render(0.6, (c) => {
+  const n = c.createBufferSource(); n.buffer = noiseBuffer(c, 0.6, 71);
+  const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.5;
+  bp.frequency.setValueAtTime(500, 0); bp.frequency.exponentialRampToValueAtTime(3200, 0.3); bp.frequency.exponentialRampToValueAtTime(1800, 0.58);
+  const g = c.createGain(); g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(2.4, 0.07); g.gain.exponentialRampToValueAtTime(0.001, 0.58);
+  n.connect(bp).connect(g).connect(c.destination); n.start(0);
+});
+/** dunk: the rim rattles after the slam */
+const sfxRattle = () => render(0.55, (c) => {
+  const g = c.createGain(); env(g, 0, 0.002, 0.5, 0.5);
+  const am = c.createGain(); am.gain.value = 0.5;
+  const lfo = c.createOscillator(); lfo.frequency.value = 26; const lg = c.createGain(); lg.gain.value = 0.5;
+  lfo.connect(lg).connect(am.gain);
+  for (const f of [890, 1460, 2310]) { const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = f; o.connect(am); o.start(0); o.stop(0.55); }
+  am.connect(g).connect(c.destination); lfo.start(0); lfo.stop(0.55);
+});
+/** a skating push stroke: soft "shhk" of the wheels digging in */
+const sfxStroke = () => render(0.16, (c) => { noiseHit(c, 0, 0.12, 'bandpass', 950, 1.2, 0.8, 72, 0.025); noiseHit(c, 0.02, 0.06, 'bandpass', 2600, 1.5, 0.25, 73, 0.01); });
+
 // --- festival instruments (Matsuri) ---------------------------------------------
 
 const taiko = () => render(1.1, (c) => {
@@ -400,6 +462,8 @@ export async function buildSampleBank(onProgress?: (p: number) => void): Promise
     ['riser', riser], ['vinyl', vinyl],
     ['thump', () => thump(70, 0.25)], ['land', () => thump(55, 0.18)], ['bounce', () => thump(110, 0.14)],
     ['taiko', taiko], ['shime', shime], ['kane', kane], ['shaku', shaku],
+    ['sfxPop', sfxPop], ['sfxWheels', sfxWheels], ['sfxCatch', sfxCatch], ['sfxFlick', sfxFlick], ['sfxSwat', sfxSwat], ['sfxSqueak', sfxSqueak],
+    ['sfxJet', sfxJet], ['sfxRattle', sfxRattle], ['sfxStroke', sfxStroke],
     ['clank', clank], ['swish', swish], ['grind', grindLoop], ['roll', rollLoop], ['whoosh', whoosh],
     ['blipHi', () => blip(880)], ['blipLo', () => blip(440)], ['ding', () => blip(1320, 0.3, 'triangle')], ['tick', () => blip(2000, 0.03)],
   ];

@@ -103,6 +103,8 @@ export class Input {
   private touchMove = { x: 0, y: 0 };
   private touchCam = { x: 0, y: 0 };
   private touchBtns = new Set<Action>();
+  /** touch presses since the last poll: a tap shorter than a frame still counts */
+  private touchTaps = new Set<Action>();
   pointerLocked = false;
   layout: KeyLayout = LAYOUTS[0];
   private lastPoll = performance.now();
@@ -144,7 +146,7 @@ export class Input {
   // --- touch hooks (wired by TouchControls)
   setTouchMove(x: number, y: number) { this.touchMove.x = x; this.touchMove.y = y; }
   addTouchCam(dx: number, dy: number) { this.touchCam.x += dx; this.touchCam.y += dy; }
-  setTouchButton(a: Action, on: boolean) { if (on) this.touchBtns.add(a); else this.touchBtns.delete(a); }
+  setTouchButton(a: Action, on: boolean) { if (on) { this.touchBtns.add(a); this.touchTaps.add(a); } else this.touchBtns.delete(a); }
 
   poll() {
     const f = this.frame;
@@ -211,6 +213,8 @@ export class Input {
     cx += this.touchCam.x; cy += this.touchCam.y;
     this.touchCam.x = this.touchCam.y = 0;
     for (const a of this.touchBtns) down[a] = true;
+    for (const a of this.touchTaps) down[a] = true;
+    this.touchTaps.clear();
 
     const len = Math.hypot(mx, my);
     if (len > 1) { mx /= len; my /= len; }

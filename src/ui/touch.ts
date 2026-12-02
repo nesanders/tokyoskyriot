@@ -32,22 +32,83 @@ export class TouchControls {
     this.stick.appendChild(this.knob);
     this.root.appendChild(this.stick);
 
-    const btns: [Action, string, string][] = [
-      ['jump', 'JUMP', 'b-jump'], ['shoot', 'SHOOT', 'b-shoot'], ['pass', 'PASS', 'b-pass'],
-      ['steal', 'STEAL', 'b-steal'], ['boost', 'BOOST', 'b-boost'], ['trick', 'TRICK', 'b-trick'], ['track', 'BALL', 'b-track'], ['pause', 'II', 'b-pause'],
+    // Right thumb: a radial cluster. JUMP sits big in the middle where the thumb rests; the other
+    // actions ring it, the most used (BALL, SHOOT/BLOCK) biggest and on the easiest reach (up and
+    // up-left). Coordinates are offsets from the cluster centre at scale 1, in px.
+    const cluster = document.createElement('div');
+    cluster.className = 'tcluster';
+    this.root.appendChild(cluster);
+    const ring = document.createElement('div');
+    ring.className = 'tring';
+    cluster.appendChild(ring);
+    // scale with the short side of the screen: phones ~1, tablets bigger
+    const fit = () => cluster.style.setProperty('--s', String(Math.min(1.25, Math.max(0.78, Math.min(innerWidth, innerHeight) / 400))));
+    fit();
+    addEventListener('resize', fit);
+    const btns: [Action, string, string, number, number, number][] = [
+      ['jump', 'JUMP', 'b-jump', 0, 0, 104],
+      ['track', 'BALL', 'b-track', 0, -102, 80],
+      ['shoot', 'SHOOT', 'b-shoot', -74, -70, 80],
+      ['pass', 'PASS', 'b-pass', -104, 6, 66],
+      ['boost', 'BOOST', 'b-boost', -74, 76, 62],
+      ['steal', 'STEAL', 'b-steal', 74, -70, 60],
+      ['trick', 'TRICK', 'b-trick', 100, 2, 60],
     ];
-    for (const [a, label, cls] of btns) {
+    const press = (b: HTMLElement, on: boolean) => {
+      const a = b.dataset.a as Action;
+      this.input.setTouchButton(a, on);
+      b.classList.toggle('on', on);
+      if (on) navigator.vibrate?.(8);
+    };
+    for (const [a, label, cls, x, y, d] of btns) {
       const b = document.createElement('div');
       b.className = `tbtn ${cls}`;
       b.textContent = label;
+      b.dataset.a = a;
+      b.style.cssText = `--x:${x};--y:${y};--d:${d}`;
       if (a === 'shoot') this.shootBtn = b;
-      const on = (e: TouchEvent) => { e.preventDefault(); e.stopPropagation(); this.input.setTouchButton(a, true); b.classList.add('on'); };
-      const off = (e: TouchEvent) => { e.preventDefault(); this.input.setTouchButton(a, false); b.classList.remove('on'); };
-      b.addEventListener('touchstart', on, { passive: false });
-      b.addEventListener('touchend', off, { passive: false });
-      b.addEventListener('touchcancel', off, { passive: false });
-      this.root.appendChild(b);
+      cluster.appendChild(b);
     }
+    // each finger holds at most one button; sliding onto another button swaps to it
+    const held = new Map<number, HTMLElement>();
+    const under = (t: Touch) => {
+      const el = document.elementFromPoint(t.clientX, t.clientY) as HTMLElement | null;
+      const b = el?.closest('.tcluster .tbtn') as HTMLElement | null;
+      return b;
+    };
+    cluster.addEventListener('touchstart', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      for (const t of Array.from(e.changedTouches)) {
+        const b = under(t);
+        if (b) { held.set(t.identifier, b); press(b, true); }
+      }
+    }, { passive: false });
+    cluster.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of Array.from(e.changedTouches)) {
+        const cur = held.get(t.identifier), b = under(t);
+        if (!cur || !b || b === cur) continue;
+        press(cur, false); held.set(t.identifier, b); press(b, true);
+      }
+    }, { passive: false });
+    const release = (e: TouchEvent) => {
+      e.preventDefault();
+      for (const t of Array.from(e.changedTouches)) {
+        const b = held.get(t.identifier);
+        if (b) { press(b, false); held.delete(t.identifier); }
+      }
+    };
+    cluster.addEventListener('touchend', release, { passive: false });
+    cluster.addEventListener('touchcancel', release, { passive: false });
+
+    const pause = document.createElement('div');
+    pause.className = 'tbtn b-pause';
+    pause.textContent = 'II';
+    pause.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); this.input.setTouchButton('pause', true); }, { passive: false });
+    const unpause = (e: TouchEvent) => { e.preventDefault(); this.input.setTouchButton('pause', false); };
+    pause.addEventListener('touchend', unpause, { passive: false });
+    pause.addEventListener('touchcancel', unpause, { passive: false });
+    this.root.appendChild(pause);
 
     zone.addEventListener('touchstart', (e) => {
       e.preventDefault();

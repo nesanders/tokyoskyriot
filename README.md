@@ -66,7 +66,13 @@ need the mouse.
 
 ![How To Play: keyboard diagram](docs/screenshots/controls.jpg)
 
-New players get one short tip at a time during their first matches.
+**On a phone or tablet**, the game goes fullscreen and switches to landscape on your first tap (iPhone: use Safari's
+**Share → Add to Home Screen** and launch it from there). Your left thumb drags anywhere on the left half to skate.
+Your right thumb rests on a big **JUMP** button, with the other actions in a ring around it; slide from one button to
+the next without lifting.
+
+New players get a short tip now and then during their first matches (at most two per match). Turn them off in
+Settings → Tips.
 
 ## Modes
 
@@ -132,7 +138,7 @@ track is playing.
 ## Settings
 
 Graphics (Auto adapts resolution and effects to keep the frame rate up), difficulty, keyboard layout, game speed
-(Slow, Normal, Fast), replays, match length, volume, camera inversion, and an option to show the beginner tips again.
+(Slow, Normal, Fast), replays, match length, volume, tips, fullscreen and camera inversion.
 
 ---
 

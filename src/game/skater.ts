@@ -135,6 +135,9 @@ export class Skater {
   padCd = 0;
   private prevYaw = 0;
   boosting = false;
+  // previous-frame flags for one-shot action sounds
+  private sndBoost = false; private sndBrake = false; private sndGuard = false; private sndStrokes = 0;
+  private sndSkidCd = 0; private sndBoostCd = 0; private sndGuardCd = 0; private sndBoostT = 0; private sndBrakeT = 0;
   wantBall = 0;
   /** BALL button near an opposing carrier: defensive stance on this skater (set each step by the game) */
   guard: Skater | null = null;
@@ -1011,7 +1014,30 @@ export class Skater {
   }
 
 
+  /** One-shot sounds for things the player does that have no event of their own. */
+  private actionSounds(dt: number, ctx: GameCtx) {
+    const hs = hLen(this.vel), ground = this.state === 'skate' && this.grounded;
+    // AI skaters toggle boost and brakes constantly: only you and skaters near you are heard, each
+    // sound at most every so often, and only once the action has been held for a moment
+    const me = ctx.skaters.find((k) => k.isHuman);
+    const near = this.isHuman || (!!me && Math.hypot(me.pos.x - this.pos.x, me.pos.z - this.pos.z) < 9);
+    this.sndSkidCd -= dt; this.sndBoostCd -= dt; this.sndGuardCd -= dt;
+    this.sndBoostT = this.boosting ? this.sndBoostT + dt : 0;
+    this.sndBrakeT = this.braking ? this.sndBrakeT + dt : 0;
+    if (near && this.sndBoostT > 0.12 && !this.sndBoost && this.sndBoostCd <= 0) { ctx.sfx('boost', this.pos); this.sndBoost = true; this.sndBoostCd = 1.5; }
+    if (!this.boosting) this.sndBoost = false;
+    if (near && this.sndBrakeT > 0.1 && !this.sndBrake && ground && hs > 6 && this.sndSkidCd <= 0) { ctx.sfx('skid', this.pos, Math.min(1, hs / 12)); this.sndBrake = true; this.sndSkidCd = 1.2; }
+    if (!this.braking) this.sndBrake = false;
+    const guard = !!this.guard && this.state === 'skate';
+    if (near && guard && !this.sndGuard && this.sndGuardCd <= 0) { ctx.sfx('stance', this.pos); this.sndGuardCd = 2; }
+    this.sndGuard = guard;
+    const st = this.model.animator.strokes;
+    if (st !== this.sndStrokes && ground && !this.boosting && this.isHuman) ctx.sfx('stroke', this.pos, Math.min(1, 0.5 + hs / 20));
+    this.sndStrokes = st;
+  }
+
   syncVisual(dt: number, ctx: GameCtx) {
+    this.actionSounds(dt, ctx);
     const m = this.model;
     m.root.position.copy(this.pos);
     // spin toward target

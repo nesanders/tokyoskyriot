@@ -34,6 +34,7 @@ export class AudioEngine {
   music: GainNode;
   sfx: GainNode;
   musicFilter: BiquadFilterNode;
+  private duckNode: GainNode;
   /** tap on the master bus (jukebox visualiser) */
   analyser: AnalyserNode;
   channels: Record<string, Channel> = {};
@@ -64,9 +65,13 @@ export class AudioEngine {
     const curve = new Float32Array(1024);
     for (let i = 0; i < 1024; i++) { const x = (i / 1023) * 2 - 1; curve[i] = Math.tanh(x * 1.3) / Math.tanh(1.3); }
     sat.curve = curve;
-    this.music.connect(this.musicFilter).connect(sat).connect(this.master);
+    // a duck stage lets big on-court moments (dunks, blocks) cut through for an instant
+    this.duckNode = c.createGain();
+    this.music.connect(this.duckNode).connect(this.musicFilter).connect(sat).connect(this.master);
     this.sfx = c.createGain(); this.sfx.gain.value = this.sfxVolume;
-    this.sfx.connect(this.master);
+    // effects stay out of the bass and kick: the music owns the low end
+    const sfxHp = c.createBiquadFilter(); sfxHp.type = 'highpass'; sfxHp.frequency.value = 120; sfxHp.Q.value = 0.6;
+    this.sfx.connect(sfxHp).connect(this.master);
 
     // send effects
     this.delayIn = c.createGain();
@@ -192,6 +197,15 @@ export class AudioEngine {
     l.gain.gain.setTargetAtTime(gain, t, 0.05);
     l.src.playbackRate.setTargetAtTime(rate, t, 0.05);
     l.filter.frequency.setTargetAtTime(cutoff, t, 0.05);
+  }
+
+  /** Dip the music by `depth` (0..1) and let it recover over `dur` seconds. */
+  duck(depth: number, dur = 0.3) {
+    const g = this.duckNode.gain, t = this.ctx.currentTime;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(1 - depth, t + 0.015);
+    g.setTargetAtTime(1, t + 0.06, dur / 3);
   }
 
   setMusicVolume(v: number) { this.musicVolume = v; this.music.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); }

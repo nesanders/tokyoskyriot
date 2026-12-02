@@ -24,14 +24,18 @@ const TIPS: Tip[] = [
 ];
 
 const KEY = 'tsr.coach.seen';
-const SHOW_FOR = 4.5;
+const SHOW_FOR = 4;
+/** quiet time between tips, and how many one match may show: one thing to learn at a time */
+const GAP = 25;
+const PER_MATCH = 2;
 
 export class Coach {
   private seen: Set<string>;
   private cur: Tip | null = null;
   private t = 0;
   private gap = 0;
-  constructor(private show: (text: string) => void) {
+  private shown = 0;
+  constructor(private show: (text: string) => void, private enabled: () => boolean = () => true) {
     let seen: string[] = [];
     try { seen = JSON.parse(localStorage.getItem(KEY) ?? '[]'); } catch { /* private mode */ }
     this.seen = new Set(seen);
@@ -40,18 +44,19 @@ export class Coach {
   reset() { this.seen.clear(); this.save(); }
   private save() { try { localStorage.setItem(KEY, JSON.stringify([...this.seen])); } catch { /* ignore */ } }
 
-  start() { this.cur = null; this.t = 0; this.gap = 2; this.show(''); }
+  start() { this.cur = null; this.t = 0; this.gap = 4; this.shown = 0; this.show(''); }
 
   update(dt: number, g: Game, device: Device, layout: KeyLayout) {
     if (this.cur) {
       this.t += dt;
-      if (this.t > SHOW_FOR) { this.seen.add(this.cur.id); this.save(); this.cur = null; this.gap = 3; this.show(''); }
+      if (this.t > SHOW_FOR || !this.enabled()) { this.seen.add(this.cur.id); this.save(); this.cur = null; this.gap = GAP; this.show(''); }
       return;
     }
+    if (!this.enabled() || this.shown >= PER_MATCH || g.state !== 'play' || g.replay.playing) return;
     if ((this.gap -= dt) > 0) return;
     const tip = TIPS.find((t) => !this.seen.has(t.id) && t.when(g));
     if (!tip) return;
-    this.cur = tip; this.t = 0;
+    this.cur = tip; this.t = 0; this.shown++;
     const t = tip.text[device];
     this.show(typeof t === 'function' ? t(layout) : t);
   }

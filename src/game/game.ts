@@ -613,6 +613,8 @@ export class Game implements GameCtx {
     const a = this.o.audio;
     if (!a || !a.ready) return;
     let v = vol, pan = 0;
+    // your own actions read loudest; everyone else's sit back a little
+    if (pos && this.skaters.some((k) => k.pos === pos)) v *= pos === this.human.pos ? 1.2 : 0.7;
     if (pos) {
       const cam = this.camera.cam;
       const d = cam.position.distanceTo(pos);
@@ -621,8 +623,8 @@ export class Game implements GameCtx {
       pan = clamp(tmp.x / 12, -0.8, 0.8);
     }
     switch (name) {
-      case 'jump': a.fx('thump', 0.35 * v, 1.4, pan); break;
-      case 'land': a.fx('land', 0.6 * v, 1, pan); break;
+      case 'jump': a.fx('sfxPop', 0.6 * v, 1, pan); a.fx('thump', 0.15 * v, 1.4, pan); break;
+      case 'land': a.fx('sfxWheels', 0.75 * v, 1.1 - vol * 0.2, pan); a.fx('land', 0.3 * v, 1, pan); break; // harder landings sound lower
       case 'bonk': a.fx('clank', 0.35 * v, 0.7, pan); a.fx('thump', 0.5 * v, 0.8, pan); break;
       case 'bail': a.fx('scr4', 0.6 * v, 1, pan); a.fx('land', 0.8 * v, 0.8, pan); break;
       case 'trick': a.fx('whoosh', 0.45 * v, 1.2, pan); break;
@@ -630,19 +632,24 @@ export class Game implements GameCtx {
       case 'grindEnd': a.fx('tick', 0.3 * v, 1, pan); break;
       case 'dunkStart': a.fx('whoosh', 0.6 * v, 0.8, pan); break;
       case 'shotStart': a.fx('tick', 0.25 * v, 1.2, pan); break;
-      case 'shoot': a.fx('whoosh', 0.35 * v, 1.5, pan); break;
-      case 'pass': a.fx('whoosh', 0.4 * v, 1.8, pan); break;
+      case 'shoot': a.fx('sfxFlick', 0.6 * v, 1, pan); a.fx('whoosh', 0.2 * v, 1.5, pan); break;
+      case 'pass': a.fx('sfxFlick', 0.4 * v, 0.8, pan); a.fx('whoosh', 0.35 * v, 1.8, pan); break;
       case 'swipe': a.fx('whoosh', 0.25 * v, 2.2, pan); break;
       case 'steal': a.fx('scr1', 0.6 * v, 1, pan); break;
-      case 'dunk': a.fx('clank', 0.8 * v, 0.6, pan); a.fx('thump', 1 * v, 0.6, pan); break;
-      case 'swish': a.fx('swish', 0.9 * v, 1, pan); break;
+      case 'dunk': a.fx('clank', 0.8 * v, 0.6, pan); a.fx('thump', 1 * v, 0.6, pan); a.fx('sfxRattle', 0.55 * v, 1, pan); a.duck(0.4, 0.45); break;
+      case 'swish': a.fx('swish', 0.9 * v, 1, pan); a.duck(0.15, 0.25); break;
       case 'rim': a.fx('clank', 0.6 * v, 1, pan); break;
       case 'board': a.fx('thump', 0.6 * v, 1.6, pan); break;
       case 'bounce': a.fx('bounce', 0.6 * v, 1, pan); break;
       case 'dribble': a.fx('bounce', 0.3 * v, 1.1, pan); break;
       case 'buzzer': a.fx('orch', 0.6, 0.5); break;
       case 'check': a.fx('thump', 1 * v, 0.7, pan); a.fx('scatBam', 0.5 * v, 1, pan); break;
-      case 'block': a.fx('thump', 0.9 * v, 1.3, pan); a.fx('scr2', 0.5 * v, 1, pan); break;
+      case 'block': a.fx('sfxSwat', 0.9 * v, 1, pan); a.fx('scr2', 0.35 * v, 1, pan); if (vol >= 1) a.duck(0.3, 0.3); break;
+      case 'catch': a.fx('sfxCatch', 0.6 * v, 1, pan); break;
+      case 'boost': a.fx('sfxJet', 0.45 * v, 1, pan); break;
+      case 'skid': a.fx('sfxSqueak', 0.35 * v, 1, pan); break;
+      case 'stance': a.fx('sfxSqueak', 0.25 * v, 1.25, pan); break;
+      case 'stroke': a.fx('sfxStroke', 0.22 * v, 1, pan); break;
     }
   }
 
@@ -1079,7 +1086,7 @@ export class Game implements GameCtx {
     }
     if (best) {
       const intercepted = b.pass && b.pass.from.team !== best.team;
-      if (b.pass || b.vel.lengthSq() > 30) best.model.animator.trigger('catch');
+      if (b.pass || b.vel.lengthSq() > 30) { best.model.animator.trigger('catch'); this.sfx('catch', best.pos); }
       const wasLoose = !b.pass && !b.shot;
       const oopFrom = b.pass && b.pass.from.team === best.team && best !== b.pass.from ? b.pass.from : null;
       b.give(best);

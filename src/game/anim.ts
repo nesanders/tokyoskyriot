@@ -89,6 +89,9 @@ export class Animator {
   private t = 0;
   private phase = 0; // stride phase
   private stroke = 0; // smoothed stroke amplitude
+  /** count of push strokes so far (the skater plays a scuff for each new one) */
+  strokes = 0;
+  private strokeSign = 0;
   dribblePhase = 0;
   ballHand: 'L' | 'R' = 'R';
   private dribbleCount = 0;
@@ -234,6 +237,7 @@ export class Animator {
     const freq = 0.62 + a.speed * 0.045 + (a.boost ? 0.25 : 0);
     this.phase += dt * freq * Math.PI * 2 * Math.max(0.35, this.stroke);
     const s = Math.sin(this.phase);
+    if (Math.sign(s) !== this.strokeSign) { this.strokeSign = Math.sign(s); if (this.stroke > 0.35 && a.speed > 2) this.strokes++; }
     // shaped push curves: fast extension, slower recovery
     const pL = Math.pow(Math.max(0, s), 1.4), pR = Math.pow(Math.max(0, -s), 1.4);
     const crouch = 0.2 + speedK * 0.22 + (a.boost ? 0.3 : 0);

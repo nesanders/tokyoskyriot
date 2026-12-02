@@ -29,12 +29,12 @@ import { GAME_TITLE, GAME_SUBTITLE, MATCH, COLORS } from './config';
 // ---------------------------------------------------------------------------
 // settings
 // ---------------------------------------------------------------------------
-interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; replays: number; speed: number; keys: number; arena?: string; team?: string; rival?: string; }
+interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; replays: number; speed: number; keys: number; tips: boolean; arena?: string; team?: string; rival?: string; }
 const QUALITY = ['AUTO', 'LOW', 'MEDIUM', 'HIGH'];
 // AUTO = MEDIUM effects with dynamic resolution
 const DIFF = ['CHILL', 'STREET', 'LEGEND'];
 const LENGTHS = [120, 180, 300];
-const defaults: Settings = { quality: 0, music: 8, sfx: 9, invertY: false, difficulty: 1, length: 1, replays: 0, speed: 1, keys: 0 };
+const defaults: Settings = { quality: 0, music: 8, sfx: 9, invertY: false, difficulty: 1, length: 1, replays: 0, speed: 1, keys: 0, tips: true };
 const SPEEDS = [['SLOW', 0.7], ['NORMAL', 0.8], ['FAST', 1.0]] as const;
 const REPLAYS = ['HIGHLIGHTS', 'ALL', 'OFF'] as const;
 function loadSettings(): Settings {
@@ -50,7 +50,27 @@ function loadSettings(): Settings {
 }
 function saveSettings(s: Settings) { try { localStorage.setItem('skyriot.settings', JSON.stringify(s)); } catch { /* private mode */ } }
 const settings = loadSettings();
-const coach = new Coach((t) => hud.setHint(t));
+const coach = new Coach((t) => hud.setHint(t), () => settings.tips !== false);
+
+// ---------------------------------------------------------------------------
+// fullscreen (Android and desktop; iPhone Safari only via Add to Home Screen, see the manifest)
+// ---------------------------------------------------------------------------
+type FsDoc = Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void; webkitFullscreenEnabled?: boolean };
+type FsEl = HTMLElement & { webkitRequestFullscreen?: () => void };
+const canFullscreen = () => !!(document.fullscreenEnabled || (document as FsDoc).webkitFullscreenEnabled);
+const isFullscreen = () => !!(document.fullscreenElement || (document as FsDoc).webkitFullscreenElement);
+function enterFullscreen() {
+  if (!canFullscreen() || isFullscreen()) return;
+  const el = document.documentElement as FsEl;
+  try {
+    const p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : (el.webkitRequestFullscreen?.(), undefined);
+    // phones play in landscape; not every browser can lock it, and that's fine
+    void p?.then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => undefined);
+  } catch { /* not allowed here */ }
+}
+function exitFullscreen() {
+  try { if (document.exitFullscreen) void document.exitFullscreen().catch(() => undefined); else (document as FsDoc).webkitExitFullscreen?.(); } catch { /* ignore */ }
+}
 
 // ---------------------------------------------------------------------------
 // boot
@@ -139,7 +159,9 @@ async function init() {
   renderer.compile(scene, menuCam);
   boot.classList.add('ready');
   bootMsg.innerHTML = input.lastDevice === 'touch' ? 'TAP TO START' : 'PRESS ANY KEY';
-  const start = () => {
+  const start = (e?: Event) => {
+    // touch players go fullscreen (and landscape, where the browser allows it) on the first tap
+    if ((e as PointerEvent | undefined)?.pointerType === 'touch') enterFullscreen();
     window.removeEventListener('keydown', start);
     window.removeEventListener('pointerdown', start);
     clearInterval(padPoll);
@@ -468,7 +490,8 @@ function jukebox(back: () => void) {
   const bins = new Uint8Array(audio?.analyser.frequencyBinCount ?? 256);
   const peaks = new Float32Array(40);
   const draw = () => {
-    if (jukeT !== id || !menu.open) return;
+    // stop once the jukebox screen is gone, however the player left it
+    if (jukeT !== id || !menu.open || !cv.isConnected) return;
     requestAnimationFrame(draw);
     const t = cur();
     menu.root.querySelectorAll('.mitem').forEach((r, i) => r.classList.toggle('playing', ALL_TRACKS[i] === t));
@@ -557,16 +580,30 @@ function controlsHtml(L: KeyLayout) {
 </div>`;
 }
 
+// touch players get a picture of their own controls instead of a keyboard
+function touchHelpHtml() {
+  const b = (cls: string, label: string, x: number, y: number, d: number) => `<div class="tbtn ${cls}" style="--x:${x};--y:${y};--d:${d}">${label}</div>`;
+  return `<div class="thelp"><div class="thelp-pad"><div class="tcluster" style="--s:.62"><div class="tring"></div>
+${b('b-jump', 'JUMP', 0, 0, 104)}${b('b-track', 'BALL', 0, -102, 80)}${b('b-shoot', 'SHOOT', -74, -70, 80)}${b('b-pass', 'PASS', -104, 6, 66)}${b('b-boost', 'BOOST', -74, 76, 62)}${b('b-steal', 'STEAL', 74, -70, 60)}${b('b-trick', 'TRICK', 100, 2, 60)}
+</div></div><ul>
+<li><b>Left thumb:</b> drag anywhere on the left half to skate</li>
+<li><b>Right thumb:</b> rests on <b>JUMP</b>; slide it onto the other buttons without lifting. Drag open space to turn the camera</li>
+<li><b>SHOOT:</b> hold, release on the line. Near the rim it dunks. Without the ball it's <b>BLOCK</b></li>
+<li><b>BALL</b> (hold): chase the ball, or guard the carrier in a defensive stance</li>
+<li><b>TRICK</b> in the air, then land straight. <b>BOOST</b> into the carrier to knock them loose</li>
+</ul></div>`;
+}
+
 function howTo(back: () => void) {
   const show = (startAt: number) => menu.show({
     title: 'HOW TO PLAY', back, cls: 'wide', startAt,
     items: [
-      { label: 'KEYBOARD', value: () => LAYOUTS[settings.keys].name, change: (d: number) => { setLayout(settings.keys + d); show(0); } },
+      ...(input.lastDevice === 'touch' ? [] : [{ label: 'KEYBOARD', value: () => LAYOUTS[settings.keys].name, change: (d: number) => { setLayout(settings.keys + d); show(0); } }]),
       { label: 'BACK', action: back },
     ],
-    html: controlsHtml(input.layout),
+    html: input.lastDevice === 'touch' ? touchHelpHtml() : controlsHtml(input.layout),
   });
-  show(1);
+  show(input.lastDevice === 'touch' ? 0 : 1);
 }
 
 function setLayout(i: number) {
@@ -601,7 +638,11 @@ function settingsMenu(back: () => void) {
       { label: 'MATCH LENGTH', value: () => `${LENGTHS[settings.length] / 60} MIN`, change: cyc('length', LENGTHS.length) },
       { label: 'MUSIC', value: () => '█'.repeat(settings.music) + '░'.repeat(10 - settings.music), change: vol('music') },
       { label: 'SFX', value: () => '█'.repeat(settings.sfx) + '░'.repeat(10 - settings.sfx), change: vol('sfx') },
-      { label: 'REPLAY TIPS', action: () => { coach.reset(); menu.show({ title: 'TIPS RESET', subtitle: 'tips will show again in your next match', items: [{ label: 'BACK', action: () => settingsMenu(back) }], back: () => settingsMenu(back) }); } },
+      { label: 'TIPS', value: () => (settings.tips ? 'ON' : 'OFF'), change: () => { settings.tips = !settings.tips; if (settings.tips) coach.reset(); apply(); } },
+      ...(canFullscreen() ? [{ label: 'FULLSCREEN', value: () => (isFullscreen() ? 'ON' : 'OFF'), change: () => { if (isFullscreen()) exitFullscreen(); else enterFullscreen(); setTimeout(() => menu.refresh(), 300); } }]
+        : input.lastDevice === 'touch' && !matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches
+          ? [{ label: 'FULLSCREEN', value: () => 'HOW?', change: () => menu.show({ title: 'FULLSCREEN', back: () => settingsMenu(back), subtitle: 'This browser can\'t go fullscreen from a web page.', html: '<p style="font-family:sans-serif;line-height:1.5;max-width:480px">In Safari, tap <b>Share</b> then <b>Add to Home Screen</b>. Start the game from the new home-screen icon and it runs full screen, with no browser bars.</p>', items: [{ label: 'BACK', action: () => settingsMenu(back) }] }) }]
+          : []),
       { label: 'INVERT CAMERA Y', value: () => (settings.invertY ? 'ON' : 'OFF'), change: () => { settings.invertY = !settings.invertY; apply(); } },
       { label: 'BACK', action: () => { apply(); back(); } },
     ],
@@ -744,6 +785,7 @@ function pauseMenu() {
   input.exitPointerLock();
   audio?.muffle(0.75);
   audio?.loop('roll', 0); audio?.loop('grind', 0);
+  touch.show(false);
   menu.show({
     title: 'PAUSED', back: resume,
     items: [
@@ -759,6 +801,7 @@ function pauseMenu() {
 
 function resume() {
   menu.hide();
+  touch.show(input.lastDevice === 'touch');
   audio?.muffle(0);
   if (game) game.paused = false;
   input.requestPointerLock();
@@ -778,6 +821,7 @@ function quitToMenu(next: () => void = mainMenu) {
 function results(score: [number, number]) {
   if (!game) return;
   input.exitPointerLock();
+  touch.show(false);
   if (lastStart.opts?.trip) return tripResults(score);
   const won = score[0] > score[1];
   menu.show({
@@ -797,6 +841,7 @@ const restart = () => startGame(lastStart.mode, lastStart.opts);
 
 function startGame(mode: Mode, opts?: StartOpts) {
   lastStart = { mode, opts };
+  if (input.lastDevice === 'touch') enterFullscreen(); // back into fullscreen if the player swiped out
   menu.hide();
   clearLineup();
   game?.dispose();

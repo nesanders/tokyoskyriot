@@ -138,15 +138,23 @@ table.ctrl td:first-child { color: var(--cya); }
 .tstick.on { opacity: 1; }
 .tknob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; border-radius: 50%; background: var(--yel); border: 3px solid var(--ink); transform: translate(-50%,-50%); }
 .tbtn { position: absolute; width: 74px; height: 74px; border-radius: 50%; border: 3px solid var(--ink); display: flex; align-items: center; justify-content: center;
-  font-family: var(--block); font-size: 12px; color: var(--ink); box-shadow: 3px 3px 0 var(--ink); opacity: .85; }
+  font-family: var(--block); font-size: 12px; color: var(--ink); box-shadow: 3px 3px 0 var(--ink); opacity: .85; user-select: none; -webkit-user-select: none; }
 .tbtn.on { transform: scale(.9); opacity: 1; }
-.b-shoot { right: 24px; bottom: 120px; background: var(--yel); width: 86px; height: 86px; font-size: 14px; }
-.b-jump { right: 120px; bottom: 40px; background: var(--cya); }
-.b-pass { right: 24px; bottom: 24px; background: var(--mag); color: var(--cream); }
-.b-steal { right: 130px; bottom: 140px; background: #ff9de0; width: 60px; height: 60px; font-size: 10px; }
-.b-boost { right: 210px; bottom: 40px; background: #8ff4ff; width: 64px; height: 64px; }
-.b-trick { right: 200px; bottom: 140px; background: #c6ff00; width: 56px; height: 56px; font-size: 10px; }
-.b-track { right: 150px; bottom: 214px; background: #ffb46a; width: 52px; height: 52px; font-size: 10px; }
+/* radial cluster for the right thumb; --s scales it to the screen (set from JS) */
+.tcluster { position: absolute; --s: 1;
+  right: calc(150px * var(--s) + env(safe-area-inset-right, 0px)); bottom: calc(132px * var(--s) + env(safe-area-inset-bottom, 0px)); width: 0; height: 0; }
+.tring { position: absolute; left: 0; top: 0; width: calc(204px * var(--s)); height: calc(204px * var(--s)); transform: translate(-50%, -50%); border-radius: 50%;
+  border: 2px dashed rgba(255,255,255,.16); pointer-events: none; }
+.tcluster .tbtn { left: calc(var(--x) * var(--s) * 1px); top: calc(var(--y) * var(--s) * 1px); width: calc(var(--d) * var(--s) * 1px); height: calc(var(--d) * var(--s) * 1px);
+  transform: translate(-50%, -50%); font-size: calc(var(--d) * var(--s) * 0.16px); }
+.tcluster .tbtn.on { transform: translate(-50%, -50%) scale(.9); }
+.b-jump { background: var(--cya); font-size: calc(104 * var(--s) * 0.17px) !important; box-shadow: 4px 4px 0 var(--ink), 0 0 0 4px rgba(30,227,255,.25); }
+.b-track { background: #ffb46a; box-shadow: 3px 3px 0 var(--ink), 0 0 14px rgba(255,180,106,.75); }
+.b-shoot { background: var(--yel); }
+.b-pass { background: var(--mag); color: var(--cream); }
+.b-steal { background: #ff9de0; }
+.b-boost { background: #8ff4ff; }
+.b-trick { background: #c6ff00; }
 .b-pause { right: 16px; top: 16px; width: 44px; height: 44px; background: var(--cream); font-size: 14px; }
 
 /* phones, portrait or landscape */
@@ -309,7 +317,7 @@ table.ctrl td:first-child { color: var(--cya); }
 .setkeys .kbd .kr { padding-left: calc(var(--o) * 40px); }
 .setkeys .kbd .k.ks { width: 196px; }
 .setkeys .kleg { font-family: sans-serif; font-size: 12.5px; line-height: 1.4; max-width: 470px; }
-@media (max-width: 900px) { .menu.settings .mpanel { grid-template-columns: 1fr; } .menu.settings .mextra { grid-column: 1; grid-row: auto; } .menu.settings .mlist { grid-column: 1; grid-row: auto; } }
+@media (max-width: 900px) and (min-height: 521px) { .menu.settings .mpanel { grid-template-columns: 1fr; } .menu.settings .mextra { grid-column: 1; grid-row: auto; } .menu.settings .mlist { grid-column: 1; grid-row: auto; } }
 .menu.settings .mtitle { font-size: clamp(30px, 4.6vw, 58px); margin-bottom: 10px; }
 .menu.settings .mlist { gap: 6px; }
 .menu.settings .mitem { padding-top: 5px; padding-bottom: 5px; font-size: clamp(14px, 1.65vw, 20px); min-width: min(440px, 44vw); }
@@ -338,3 +346,52 @@ table.ctrl td:first-child { color: var(--cya); }
 @media (max-width: 700px), (max-height: 520px) {
   .menu, .menu.crewsel { align-items: flex-start; padding-top: 2vh; padding-bottom: 2vh; }
 }
+
+/* ------------------------------------------------------------------ landscape phones
+   (short screens): every menu fits the screen with no or minimal scrolling */
+@media (max-height: 520px) {
+  .menu { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+  .mtitle { font-size: clamp(26px, 9vh, 44px); text-shadow: 3px 3px 0 var(--mag), 6px 6px 0 var(--ink); -webkit-text-stroke: 2px var(--ink); }
+  .msub { font-size: 14px; margin: 2px 0 6px 8px; }
+  .mlist { gap: 5px; margin-top: 6px; }
+  .mitem { font-size: clamp(13px, 4vh, 17px); padding: 5px 16px; min-width: min(320px, 44vw); gap: 18px; }
+  .mitem.sel { transform: skewX(-12deg) translateX(8px) scale(1.02); box-shadow: 4px 4px 0 var(--ink); }
+  .mfoot { margin-top: 8px; font-size: 9px; }
+  .mextra { padding: 8px 10px; margin: 4px 0; max-height: none; }
+  /* main menu: two columns of buttons under the logo */
+  .menu.main .mlist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; }
+  .menu.main .mitem { min-width: 0; }
+  /* settings / jukebox: list beside the panel */
+  .menu.settings .mpanel { width: 96vw; column-gap: 14px; }
+  .menu.settings .mtitle { font-size: clamp(24px, 8vh, 38px); margin-bottom: 4px; }
+  .menu.settings .mitem { min-width: 0; font-size: clamp(12px, 3.6vh, 15px); padding-top: 4px; padding-bottom: 4px; }
+  .menu.jukebox .ja { display: none; }
+  .menu.jukebox .jbox canvas { max-height: 34vh; }
+  .jnow { margin-top: 4px; gap: 2px; }
+  /* match setup: compact crew cards side by side, options on the right */
+  .menu.crewsel .mpanel { grid-template-columns: minmax(0, 1fr) auto; width: 96vw; }
+  .menu.crewsel .mlist { grid-column: 2; margin-top: 0; }
+  .menu.crewsel .mitem { min-width: min(240px, 30vw); font-size: clamp(12px, 3.6vh, 15px); }
+  .crews { flex-direction: row; } .crews .vs { display: block; font-size: 20px; }
+  .crew { font-size: 11px; line-height: 1.35; padding: 2px 8px; }
+  .crew .cs, .crew .ch, .courtblurb { display: none; }
+  .crewinfo .jmap:not(.trip) { display: none; }
+  .trip-wrap { grid-template-columns: minmax(140px, 200px) 1fr; gap: 10px; }
+  .jmap.trip { max-width: 200px; }
+  .trip-head { font-size: 11px; }
+}
+/* touch screens don't need the keyboard diagram beside the settings */
+@media (hover: none) and (pointer: coarse) {
+  .menu.settings:not(.jukebox) .mextra { display: none; }
+  .menu.settings:not(.jukebox) .mpanel { grid-template-columns: minmax(0, 1fr); }
+  .menu.settings:not(.jukebox) .mlist { grid-column: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; }
+}
+
+/* How To Play on touch screens */
+.thelp { display: flex; gap: 18px; align-items: center; max-width: 760px; }
+.thelp-pad { position: relative; flex: 0 0 auto; width: 170px; height: 170px; }
+.thelp .tcluster { left: 50%; top: 50%; right: auto; bottom: auto; }
+.thelp .tbtn { opacity: 1; box-shadow: 2px 2px 0 var(--ink); }
+.thelp ul { margin: 0; padding-left: 18px; font-family: sans-serif; font-size: 13px; line-height: 1.45; }
+.thelp li b { font-family: var(--block); font-weight: normal; color: var(--yel); }
+@media (max-width: 600px) { .thelp { flex-direction: column; } }
