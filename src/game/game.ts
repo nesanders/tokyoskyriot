@@ -38,6 +38,8 @@ export interface GameOpts {
   difficulty: number; // 0..1
   /** simulation speed: 0.7 slow, 0.8 normal, 1.0 fast (the original tuning) */
   timeScale?: number;
+  /** camera: the chase camera, or a raised sideline broadcast view (BALL switches to chase while held) */
+  camera?: 'chase' | 'broadcast';
   /** which baskets get an instant replay */
   replays?: 'highlights' | 'all' | 'off';
   /** extra skill for the rival crew only (Road Trip twists), same 0..1 scale */
@@ -82,6 +84,9 @@ export class Game implements GameCtx {
   paused = false;
   readonly replay = new Replay();
   /** simulation speed relative to real time (Settings > GAME SPEED) */
+  /** steering directions: broadcast view (fixed court axes) or the chase camera */
+  private steerBc = false;
+  steerBasis() { return this.camera.basis(this.steerBc); }
   get timeScale() { return this.o.timeScale ?? 0.8; }
   private pendingReplay: { scorer: Skater; hoop: Hoop; dunk: boolean; scoreT: number } | null = null;
   private lastReplayAt = -99;
@@ -432,7 +437,7 @@ export class Game implements GameCtx {
     if (!target || target.team !== s.team) {
       let ax = s.intent.moveX, az = s.intent.moveZ;
       if (Math.hypot(ax, az) < 0.3) {
-        if (s.isHuman) { const b = this.camera.basis(); ax = b.fx; az = b.fz; } else { ax = Math.sin(s.facing); az = Math.cos(s.facing); }
+        if (s.isHuman) { const b = this.steerBasis(); ax = b.fx; az = b.fz; } else { ax = Math.sin(s.facing); az = Math.cos(s.facing); }
       }
       const al = Math.hypot(ax, az) || 1;
       let best = mates[0], bs = -99;
@@ -846,7 +851,15 @@ export class Game implements GameCtx {
     if (this.autopilot && !this.brains.has(h)) this.brains.set(h, new AIBrain(h, 0.8));
     if (!this.autopilot && this.brains.has(h)) this.brains.delete(h);
     const it = h.intent;
-    const b = this.camera.basis();
+    // steering follows the view, but a view change mid-move keeps the old directions until the stick
+    // is let go, so the skater doesn't swerve when the camera swaps
+    const cam = this.camera;
+    cam.broadcast = o.camera === 'broadcast';
+    cam.useChase = f.down.track && !this.autopilot && this.state !== 'intro';
+    const bcView = cam.broadcast && !cam.useChase;
+    if (bcView !== this.steerBc && Math.hypot(f.moveX, f.moveY) < 0.25) this.steerBc = bcView;
+    if (!cam.broadcast) this.steerBc = false;
+    const b = this.steerBasis();
     it.moveX = b.fx * f.moveY + b.rx * f.moveX;
     it.moveZ = b.fz * f.moveY + b.rz * f.moveX;
     it.jump = f.down.jump; it.jumpPressed = f.pressed.jump;
@@ -904,6 +917,7 @@ export class Game implements GameCtx {
 
     // --- camera
     const blockCam = this.state === 'intro';
+    this.camera.ballPos = this.ball.pos;
     this.camera.update(dt, h, this.world, blockCam ? 0 : f.camX, blockCam ? 0 : f.camY, f.pressed.camReset);
     this.camera.fovKick = h.boosting ? 1 : h.state === 'grind' ? 0.4 : 0;
     o.overlay.speed = h.boosting ? clamp((hLen(h.vel) - 11) / 10, 0, 0.7) : h.state === 'grind' ? 0.15 : 0;
@@ -929,7 +943,7 @@ export class Game implements GameCtx {
     const cam = this.camera.cam;
     cam.updateMatrixWorld();
     SEE_THROUGH.uSeeP.value.set(this.human.pos.x, this.human.pos.y + 1.0, this.human.pos.z).applyMatrix4(cam.matrixWorldInverse);
-    SEE_THROUGH.uSeeR.value = 1.35;
+    SEE_THROUGH.uSeeR.value = 1.35 + this.camera.broadcastWeight * 1.4;
     for (const s of this.skaters) {
       s.syncVisual(dt, this);
       // neon skate trail: strong when boosting / grinding, faint at speed

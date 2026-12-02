@@ -6,6 +6,13 @@ import type { Skater } from './skater';
 /** Third-person chase camera with auto-follow, manual orbit and arena collision. */
 /** the camera keeps this far inside the arena's outer edge, clear of the perimeter fences */
 const EDGE = 4;
+/** broadcast view: pitch (radians down), base distance, field of view */
+const BC_PITCH = 0.66, BC_DIST = 16, BC_FOV = 50;
+/** the broadcast camera sits on the +z sideline looking toward -z, so +x (team 0's attack) is screen-right */
+const BC_YAW = Math.PI;
+
+const tmpLook = new THREE.Vector3();
+const tmpPos = new THREE.Vector3();
 
 export class ChaseCamera {
   readonly cam: THREE.PerspectiveCamera;
@@ -22,6 +29,21 @@ export class ChaseCamera {
   /** BALL button: swing round to look past the skater at this point (cleared each frame by the game) */
   target: THREE.Vector3 | null = null;
 
+  // --- broadcast view: a raised sideline camera with the court running left to right.
+  /** setting: use the broadcast view (the chase camera still runs underneath for the BALL button) */
+  broadcast = false;
+  /** set by the game each frame: BALL is held, so show the chase view */
+  useChase = false;
+  /** set by the game each frame: the ball, to keep in frame */
+  ballPos: THREE.Vector3 | null = null;
+  /** 0 = chase view, 1 = broadcast view */
+  private bcW = 0;
+  private bcLook = new THREE.Vector3();
+  private bcLead = new THREE.Vector3();
+  private bcDist = BC_DIST;
+  private bcSnap = true;
+  private chasePos = new THREE.Vector3();
+
   constructor(aspect: number) {
     this.cam = new THREE.PerspectiveCamera(62, aspect, 0.1, 1500);
   }
@@ -31,9 +53,18 @@ export class ChaseCamera {
   snapBehind(s: Skater) {
     this.yaw = s.facing;
     this.manualT = 99;
+    this.bcSnap = true;
   }
 
+  /** how far the view is into broadcast (0..1) */
+  get broadcastWeight() { return this.bcW; }
+
   update(dt: number, s: Skater, world: World, camX: number, camY: number, reset: boolean) {
+    const wantBc = this.broadcast && !this.useChase;
+    // in broadcast the orbit controls do nothing (and must not leave the hidden chase camera askew)
+    if (wantBc) { camX = 0; camY = 0; }
+    // entering the chase view from broadcast: start from behind the skater, not wherever it drifted
+    if (!wantBc && this.bcW > 0.95 && !this.target) { this.yaw = s.facing; this.manualT = 99; }
     if (Math.abs(camX) + Math.abs(camY) > 1e-4) {
       this.yaw -= camX;
       this.pitch = clamp(this.pitch + camY, -0.15, 0.95);
@@ -93,7 +124,20 @@ export class ChaseCamera {
     py = Math.max(py, world.groundAt(px, pz) + 0.5);
     if (this.pos.lengthSq() === 0) this.pos.set(px, py, pz);
     this.pos.set(damp(this.pos.x, px, 18, dt), damp(this.pos.y, py, 10, dt), damp(this.pos.z, pz, 18, dt));
-    this.cam.position.copy(this.pos);
+    this.chasePos.copy(this.pos);
+
+    // broadcast pose, blended with the chase pose
+    if (this.broadcast || this.bcW > 0) this.updateBroadcast(dt, s, hs, world);
+    this.bcW = damp(this.bcW, wantBc ? 1 : 0, wantBc ? 3.5 : 6, dt);
+    if (Math.abs(this.bcW - (wantBc ? 1 : 0)) < 0.002) this.bcW = wantBc ? 1 : 0;
+    const w = this.bcW * this.bcW * (3 - 2 * this.bcW);
+    const lookAt = tmpLook.copy(this.look);
+    if (w > 0) {
+      const cp = Math.cos(BC_PITCH), sp = Math.sin(BC_PITCH);
+      tmpPos.set(this.bcLook.x - Math.sin(BC_YAW) * cp * this.bcDist, this.bcLook.y + sp * this.bcDist, this.bcLook.z - Math.cos(BC_YAW) * cp * this.bcDist);
+      this.cam.position.lerpVectors(this.chasePos, tmpPos, w);
+      lookAt.lerp(this.bcLook, w);
+    } else this.cam.position.copy(this.chasePos);
 
     if (this.shakeT > 0) {
       this.shakeT -= dt;
@@ -102,13 +146,44 @@ export class ChaseCamera {
       this.cam.position.y += (Math.random() - 0.5) * a;
       if (this.shakeT <= 0) this.shakeAmp = 0;
     }
-    this.cam.lookAt(this.look);
-    const fov = 62 + this.fovKick * 5;
+    this.cam.lookAt(lookAt);
+    const fov = (62 + this.fovKick * 5) * (1 - w) + (BC_FOV + this.fovKick * 2) * w;
     if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = damp(this.cam.fov, fov, 6, dt); this.cam.updateProjectionMatrix(); }
   }
 
-  /** Camera-relative forward/right on the ground plane. */
-  basis() {
-    return { fx: Math.sin(this.yaw), fz: Math.cos(this.yaw), rx: -Math.cos(this.yaw), rz: Math.sin(this.yaw) };
+  private updateBroadcast(dt: number, s: Skater, hs: number, world: World) {
+    // follow the skater, leaning toward the ball and ahead of the play
+    const b = this.ballPos;
+    let fx = s.pos.x, fz = s.pos.z, spread = 0;
+    if (b) {
+      spread = Math.hypot(b.x - s.pos.x, b.z - s.pos.z);
+      const k = spread < 22 ? 0.35 : 0.15;
+      fx += (b.x - s.pos.x) * k; fz += (b.z - s.pos.z) * k;
+    }
+    const lead = s.state === 'dunk' || s.state === 'hang' ? 0 : 0.45;
+    this.bcLead.set(damp(this.bcLead.x, s.vel.x * lead, 2, dt), 0, damp(this.bcLead.z, s.vel.z * lead, 2, dt));
+    fx = clamp(fx + this.bcLead.x, -16.5, 16.5);
+    fz = clamp(fz + this.bcLead.z * 0.5, -7, 5);
+    const fy = 0.9 + clamp(s.pos.y, 0, 8) * 0.45;
+    // wider when the play is spread out or moving fast; tighter for airs and at the rim
+    let dist = BC_DIST + clamp(spread - 6, 0, 16) * 0.3 + clamp(hs - 9, 0, 10) * 0.35;
+    const nearRim = Math.abs(s.pos.x) > 15 && Math.abs(s.pos.z) < 8;
+    if (s.state === 'dunk' || s.state === 'hang') dist -= 5;
+    else if (s.airborne && s.pos.y > 2) dist -= 2.5;
+    if (nearRim) dist -= 2;
+    dist = clamp(dist, 11, 24);
+    // stay under bridges and roofs: pull in along the same angle rather than flatten out
+    const cp = Math.cos(BC_PITCH), sp = Math.sin(BC_PITCH);
+    const ceil = world.ceilingAt(fx - Math.sin(BC_YAW) * cp * dist, fz - Math.cos(BC_YAW) * cp * dist);
+    if (ceil < Infinity) dist = Math.max(8, Math.min(dist, (ceil - 1.2 - fy) / sp));
+    if (this.bcSnap) { this.bcSnap = false; this.bcLook.set(fx, fy, fz); this.bcDist = dist; this.bcLead.set(0, 0, 0); return; }
+    this.bcLook.set(damp(this.bcLook.x, fx, 3.2, dt), damp(this.bcLook.y, fy, 2.5, dt), damp(this.bcLook.z, fz, 2.2, dt));
+    this.bcDist = damp(this.bcDist, dist, dist < this.bcDist ? 1.6 : 1.0, dt);
+  }
+
+  /** Camera-relative forward/right on the ground plane (broadcast: fixed screen directions). */
+  basis(broadcast = false) {
+    const yaw = broadcast ? BC_YAW : this.yaw;
+    return { fx: Math.sin(yaw), fz: Math.cos(yaw), rx: -Math.cos(yaw), rz: Math.sin(yaw) };
   }
 }

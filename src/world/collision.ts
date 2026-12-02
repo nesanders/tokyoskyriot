@@ -100,6 +100,14 @@ export class World {
   surfaces: Surface[] = [];
   rails: Rail[] = [];
   walls: WallPanel[] = [];
+  /** overhead structures (bridges, roofs) a raised camera must stay below: footprint and underside height */
+  ceilings: { minX: number; maxX: number; minZ: number; maxZ: number; y: number }[] = [];
+  /** the lowest ceiling over (x, z), or Infinity */
+  ceilingAt(x: number, z: number) {
+    let y = Infinity;
+    for (const c of this.ceilings) if (x >= c.minX && x <= c.maxX && z >= c.minZ && z <= c.maxZ) y = Math.min(y, c.y);
+    return y;
+  }
   /** Hard outer bounds: beyond these the ground is a tall wall. */
   constructor(public minX: number, public maxX: number, public minZ: number, public maxZ: number) {}
 

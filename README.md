@@ -39,6 +39,9 @@ your next shot or dunk is a guaranteed **+1 Funk Shot**.
   or boost into the carrier to body-check them.
 - **Ball button:** hold it to swing the camera to the ball and skate after it. Near an opposing carrier, you drop
   into a **defensive stance** and shuffle to stay in front of them.
+- **Camera:** the default chase camera rides behind you. **Settings → Camera → Broadcast** switches to a raised
+  sideline view of the whole court, where up on the stick is always up the screen. Hold the ball button to drop back
+  into the chase view.
 - **Air tricks:** press TRICK in the air. What comes out depends on how much air you have, what you're doing
   (vert, boosting, off a rail, holding the ball) and who you are. Land straight, or you bail and drop the ball.
 - **Alley-oops** score 3: pass to a teammate flying near the rim, or fly at the rim yourself and they'll lob it.
@@ -137,7 +140,7 @@ track is playing.
 
 ## Settings
 
-Graphics (Auto adapts resolution and effects to keep the frame rate up), difficulty, keyboard layout, game speed
+Graphics (Auto adapts resolution and effects to keep the frame rate up), difficulty, camera (Chase or Broadcast), keyboard layout, game speed
 (Slow, Normal, Fast), replays, match length, volume, tips, fullscreen and camera inversion.
 
 ---

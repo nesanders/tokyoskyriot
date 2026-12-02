@@ -29,23 +29,24 @@ import { GAME_TITLE, GAME_SUBTITLE, MATCH, COLORS } from './config';
 // ---------------------------------------------------------------------------
 // settings
 // ---------------------------------------------------------------------------
-interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; replays: number; speed: number; keys: number; tips: boolean; arena?: string; team?: string; rival?: string; }
+interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; replays: number; speed: number; keys: number; tips: boolean; camera: number; arena?: string; team?: string; rival?: string; }
 const QUALITY = ['AUTO', 'LOW', 'MEDIUM', 'HIGH'];
 // AUTO = MEDIUM effects with dynamic resolution
 const DIFF = ['CHILL', 'STREET', 'LEGEND'];
 const LENGTHS = [120, 180, 300];
-const defaults: Settings = { quality: 0, music: 8, sfx: 9, invertY: false, difficulty: 1, length: 1, replays: 0, speed: 1, keys: 0, tips: true };
+const defaults: Settings = { quality: 0, music: 8, sfx: 9, invertY: false, difficulty: 1, length: 1, replays: 0, speed: 1, keys: 0, tips: true, camera: 0 };
+const CAMERAS = ['CHASE', 'BROADCAST'] as const;
 const SPEEDS = [['SLOW', 0.7], ['NORMAL', 0.8], ['FAST', 1.0]] as const;
 const REPLAYS = ['HIGHLIGHTS', 'ALL', 'OFF'] as const;
 function loadSettings(): Settings {
   let s: Settings;
   try { s = { ...defaults, ...JSON.parse(localStorage.getItem('skyriot.settings') || '{}') }; } catch { s = { ...defaults }; }
   // saves from older versions (or hand edits) may hold indices that no longer exist
-  const idx = (k: 'quality' | 'difficulty' | 'length' | 'replays' | 'speed' | 'keys' | 'music' | 'sfx', n: number) => {
+  const idx = (k: 'quality' | 'difficulty' | 'length' | 'replays' | 'speed' | 'keys' | 'music' | 'sfx' | 'camera', n: number) => {
     const v = s[k];
     if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v >= n) (s as unknown as Record<string, number>)[k] = defaults[k];
   };
-  idx('quality', 4); idx('difficulty', 3); idx('length', LENGTHS.length); idx('replays', REPLAYS.length); idx('speed', SPEEDS.length); idx('keys', 4); idx('music', 11); idx('sfx', 11);
+  idx('quality', 4); idx('difficulty', 3); idx('length', LENGTHS.length); idx('replays', REPLAYS.length); idx('speed', SPEEDS.length); idx('keys', 4); idx('music', 11); idx('sfx', 11); idx('camera', CAMERAS.length);
   return s;
 }
 function saveSettings(s: Settings) { try { localStorage.setItem('skyriot.settings', JSON.stringify(s)); } catch { /* private mode */ } }
@@ -619,6 +620,7 @@ function settingsMenu(back: () => void) {
     audio?.setSfxVolume(settings.sfx / 10);
     input.invertY = settings.invertY;
     if (game) game.o.timeScale = SPEEDS[settings.speed][1]; // applies straight away, even mid-match
+    if (game) game.o.camera = settings.camera === 1 ? 'broadcast' : 'chase';
     autoTier = 0;
     applyQuality();
   };
@@ -633,6 +635,7 @@ function settingsMenu(back: () => void) {
       { label: 'GRAPHICS', value: () => QUALITY[settings.quality], change: cyc('quality', QUALITY.length) },
       { label: 'DIFFICULTY', value: () => DIFF[settings.difficulty], change: cyc('difficulty', DIFF.length) },
       { label: 'KEYBOARD', value: () => LAYOUTS[settings.keys].name, change: (d: number) => { setLayout(settings.keys + d); showKeys(); } },
+      { label: 'CAMERA', value: () => CAMERAS[settings.camera], change: cyc('camera', CAMERAS.length) },
       { label: 'GAME SPEED', value: () => SPEEDS[settings.speed][0], change: cyc('speed', SPEEDS.length) },
       { label: 'REPLAYS', value: () => REPLAYS[settings.replays], change: cyc('replays', REPLAYS.length) },
       { label: 'MATCH LENGTH', value: () => `${LENGTHS[settings.length] / 60} MIN`, change: cyc('length', LENGTHS.length) },
@@ -856,6 +859,7 @@ function startGame(mode: Mode, opts?: StartOpts) {
     teamA: mine.members, teamB: rival.members, difficulty: settings.difficulty / 2, rivalBoost: opts?.rivalBoost ?? 0,
     replays: (['highlights', 'all', 'off'] as const)[settings.replays] ?? 'highlights',
     timeScale: SPEEDS[settings.speed]?.[1] ?? 0.8,
+    camera: settings.camera === 1 ? 'broadcast' : 'chase',
     onEnd: (s) => results(s),
   });
   applyQuality();

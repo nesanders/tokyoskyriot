@@ -78,6 +78,7 @@ export function buildCanalArena(): Arena {
 
   // ---- overpass: deck high overhead, pillars on the wings, traffic streaming by
   const deckY = 13;
+  world.ceilings.push({ minX: -16, maxX: 16, minZ: -HZ - 20, maxZ: HZ + 20, y: deckY - 0.7 });
   B.box(24, 1.4, HZ * 2 + 40, 0, deckY, 0, toon('#3a4270', { bands: 3 }), 0.06);
   B.box(24.6, 0.5, HZ * 2 + 40, 0, deckY + 0.95, 0, toon('#252a4a'), 0);
   for (const sx of [-1, 1]) B.box(0.4, 1.2, HZ * 2 + 40, sx * 12.1, deckY + 1.6, 0, toon('#c9d6ff', { bands: 2 }), 0.03);
