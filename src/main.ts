@@ -254,17 +254,21 @@ function statBars(t: Team | SkaterStats) {
 }
 
 /** Crew card. With `pick`, the roster is selectable and the bars show the picked skater (your crew). */
+/** one line per perk for the setup screen (the full text is in How To Play / README) */
+const PERK_SHORT: Record<string, string> = {
+  groove: 'wider perfect window on the beat', slipstream: 'faster, boost lasts longer', kitsune: 'faster spins, more trick points',
+  lockdown: 'longer steal reach, hard to strip', tailwind: 'floaty jumps, accurate threes', railrush: 'grinds keep speed and refill boost',
+};
+/** Crew card: name, perk, roster and stat bars. With `pick`, the roster is selectable and the bars are your skater's. */
 function crewCard(t: Team, label: string, pick?: number) {
   const you = pick !== undefined ? t.members[pick] : null;
   const sig = you?.tricks ? trickById(you.tricks.signature)?.name : '';
-  const roster = `<div class="cr${pick !== undefined ? ' pick' : ''}">${t.members.map((m, i) => `<span class="${i === pick ? 'me' : ''}"><b>${m.name}</b> ${ROLES[m.role][0]}</span>`).join('')}</div>`;
+  const roster = you ? `<div class="cr pick">${t.members.map((m, i) => `<span class="${i === pick ? 'me' : ''}"><b>${m.name}</b></span>`).join('')}</div>` : '';
   return `<div class="crew" style="--c:${t.colors.css}"><div class="cl">${label}</div><div class="cn">${t.name}</div>`
-    + `<div class="cm">“${t.motto}”</div><div class="cs">${t.style}</div>`
-    + `<div class="cp"><b>${t.perk.name}</b> ${t.perk.desc}</div>`
-    + (you
-      ? `${roster}<div class="cyou"><b>YOU: ${you.name}</b> ${ROLES[you.role][1]}${sig ? ` · signature <i>${sig}</i>` : ''}</div>${statBars(you.stats)}`
-      : `${statBars(t)}${roster}`)
-    + `<div class="ch">HOME COURT: ${ARENAS.find((a) => a.id === t.home)?.name ?? ''}</div></div>`;
+    + `<div class="cp"><b>${t.perk.name}</b>${you ? ` ${PERK_SHORT[t.perk.id] ?? ''}` : ''}</div>`
+    + roster
+    + (you ? `<div class="cyou">${ROLES[you.role][0]}${sig ? ` · <i>${sig}</i>` : ''}</div>` : '')
+    + statBars(you ? you.stats : t) + '</div>';
 }
 
 /**
@@ -289,9 +293,7 @@ function crewMenu(mode: Mode, solo?: Solo) {
   const info = () => {
     const mine = teamById(settings.team);
     const rival = mode === 'match' ? rivalFor(mine) : null;
-    const a = ARENAS.find((x) => x.id === court());
     return `<div class="crews">${crewCard(mine, 'YOUR CREW', settings.player)}${rival ? '<div class="vs">VS</div>' + crewCard(rival, 'RIVAL CREW') : ''}</div>`
-      + `<div class="courtblurb"><b>${a?.name ?? ''}</b> ${a?.blurb ?? ''}</div>`
       + japanMap(mine, rival, court(), TEAMS);
   };
   const refresh = () => {
