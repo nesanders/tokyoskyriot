@@ -35,8 +35,9 @@ Skate, grind and trick to build combos. Combos refill **BOOST** and charge **FUN
 your next shot or dunk is a guaranteed **+1 Funk Shot**.
 
 - **Shoot:** hold, then release on the line. Near the rim it becomes a dunk, and rails and kickers launch air dunks.
-- **Defend:** the shoot button becomes a **block**; time it to the shooter's release. Steal to swipe the ball,
-  or boost into the carrier to body-check them.
+- **One button, two jobs:** what SHOOT and PASS do depends on who has the ball. With it, they shoot and pass.
+  On defence, SHOOT **blocks** (time it to the shooter's release) and PASS **steals**. When a teammate has the
+  ball, PASS calls for it. Boost into the carrier to body-check them.
 - **Ball button:** hold it to swing the camera to the ball and skate after it. Near an opposing carrier, you drop
   into a **defensive stance** and shuffle to stay in front of them.
 - **Camera:** the default chase camera rides behind you. **Settings → Camera → Broadcast** switches to a raised
@@ -55,11 +56,10 @@ every layout.
 |---|---|---|---|---|---|---|
 | Skate | W A S D | W A S D | ← ↑ ↓ → | I J K L | Left stick | Drag left side |
 | Jump | Space | Space | Space | Space / ' | A | JUMP |
-| Shoot · block | J | Left click / F | Z | F | X | SHOOT |
-| Pass | K | Right click / C | X | D | B | PASS |
-| Steal | L | E | C | S | Y | STEAL |
+| Shoot · block | J | Left click / F | Z | F | X | SHOOT / BLOCK |
+| Pass · steal · call | K | Right click / E / C | X | D | B | PASS / STEAL / CALL |
 | Boost | Left Shift | Left Shift | Left Shift | Right Shift | LT / RT | BOOST |
-| Air trick | I | Q | A | E | LB | TRICK |
+| Air trick | I | Q | A | E | LB / Y | TRICK |
 | Ball (hold) | H | G / mouse side button | S | G | RB | BALL |
 | Camera | U / O turn, ; recentre | Mouse, R recentre | Q / E turn, W recentre | W / R turn, A recentre | Right stick | Drag right side |
 | Pause | Esc / P | Esc / P | Esc / P | Esc / P | Start | II |
@@ -72,7 +72,7 @@ need the mouse.
 **On a phone or tablet**, the game goes fullscreen and switches to landscape on your first tap (iPhone: use Safari's
 **Share → Add to Home Screen** and launch it from there). Your left thumb drags anywhere on the left half to skate.
 Your right thumb rests on a big **JUMP** button, with the other actions in a ring around it; slide from one button to
-the next without lifting.
+the next without lifting. SHOOT and PASS relabel themselves to BLOCK and STEAL when you're defending.
 
 New players get a short tip now and then during their first matches (at most two per match). Turn them off in
 Settings → Tips.

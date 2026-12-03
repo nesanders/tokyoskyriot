@@ -3,11 +3,16 @@ import type { Input, Action } from '../core/input';
 /** On-screen controls: floating stick on the left, action buttons on the right, drag-to-look. */
 export class TouchControls {
   private shootBtn: HTMLElement | null = null;
-  private shootMode = '';
-  /** SHOOT doubles as BLOCK when you don't have the ball. */
-  setShootLabel(hasBall: boolean) {
-    const m = hasBall ? 'SHOOT' : 'BLOCK';
-    if (m !== this.shootMode && this.shootBtn) { this.shootMode = m; this.shootBtn.textContent = m; }
+  private passBtn: HTMLElement | null = null;
+  private mode = '';
+  /** SHOOT and PASS change with possession: SHOOT / PASS with the ball, BLOCK / CALL when a
+   *  teammate has it, BLOCK / STEAL otherwise. */
+  setPossession(p: 'me' | 'team' | 'them') {
+    if (p === this.mode || !this.shootBtn || !this.passBtn) return;
+    this.mode = p;
+    this.shootBtn.textContent = p === 'me' ? 'SHOOT' : 'BLOCK';
+    this.passBtn.textContent = p === 'me' ? 'PASS' : p === 'team' ? 'CALL' : 'STEAL';
+    this.passBtn.classList.toggle('def', p === 'them');
   }
 
   root: HTMLElement;
@@ -48,11 +53,10 @@ export class TouchControls {
     const btns: [Action, string, string, number, number, number][] = [
       ['jump', 'JUMP', 'b-jump', 0, 0, 104],
       ['track', 'BALL', 'b-track', 0, -102, 80],
-      ['shoot', 'SHOOT', 'b-shoot', -74, -70, 80],
-      ['pass', 'PASS', 'b-pass', -104, 6, 66],
-      ['boost', 'BOOST', 'b-boost', -74, 76, 62],
-      ['steal', 'STEAL', 'b-steal', 74, -70, 60],
-      ['trick', 'TRICK', 'b-trick', 100, 2, 60],
+      ['shoot', 'SHOOT', 'b-shoot', -76, -68, 84],
+      ['pass', 'PASS', 'b-pass', -106, 10, 74],
+      ['boost', 'BOOST', 'b-boost', -72, 80, 64],
+      ['trick', 'TRICK', 'b-trick', 80, -60, 66],
     ];
     const press = (b: HTMLElement, on: boolean) => {
       const a = b.dataset.a as Action;
@@ -67,6 +71,7 @@ export class TouchControls {
       b.dataset.a = a;
       b.style.cssText = `--x:${x};--y:${y};--d:${d}`;
       if (a === 'shoot') this.shootBtn = b;
+      if (a === 'pass') this.passBtn = b;
       cluster.appendChild(b);
     }
     // each finger holds at most one button; sliding onto another button swaps to it

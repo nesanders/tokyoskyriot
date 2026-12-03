@@ -864,8 +864,10 @@ export class Game implements GameCtx {
     it.moveZ = b.fz * f.moveY + b.rz * f.moveX;
     it.jump = f.down.jump; it.jumpPressed = f.pressed.jump;
     it.shoot = f.down.shoot; it.shootPressed = f.pressed.shoot; it.shootReleased = f.released.shoot;
-    it.passPressed = f.pressed.pass;
-    it.stealPressed = f.pressed.steal;
+    // one button, read by possession: pass with the ball, call for it when a teammate has it, steal otherwise
+    const own = this.ball.owner, ours = !!own && own.team === h.team;
+    it.passPressed = f.pressed.pass && ours;
+    it.stealPressed = f.pressed.pass && !ours;
     it.boost = f.down.boost;
     it.trickPressed = f.pressed.trick;
     it.passTarget = null;

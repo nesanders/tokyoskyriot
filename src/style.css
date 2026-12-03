@@ -152,7 +152,7 @@ table.ctrl td:first-child { color: var(--cya); }
 .b-track { background: #ffb46a; box-shadow: 3px 3px 0 var(--ink), 0 0 14px rgba(255,180,106,.75); }
 .b-shoot { background: var(--yel); }
 .b-pass { background: var(--mag); color: var(--cream); }
-.b-steal { background: #ff9de0; }
+.b-pass.def { background: #ff9de0; color: var(--ink); }
 .b-boost { background: #8ff4ff; }
 .b-trick { background: #c6ff00; }
 .b-pause { right: 16px; top: 16px; width: 44px; height: 44px; background: var(--cream); font-size: 14px; }

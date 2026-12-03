@@ -524,7 +524,7 @@ function jukebox(back: () => void) {
 }
 
 // QWERTY diagram for the selected layout: keys under the left hand in cyan, right hand in pink
-const ACT_LABEL: Record<string, string> = { jump: 'JUMP', shoot: 'SHOOT', pass: 'PASS', steal: 'STEAL', boost: 'BOOST', trick: 'TRICK', camReset: 'CAM', camLeft: 'CAM ◀', camRight: 'CAM ▶', pause: 'PAUSE', track: 'BALL' };
+const ACT_LABEL: Record<string, string> = { jump: 'JUMP', shoot: 'SHOOT', pass: 'PASS', boost: 'BOOST', trick: 'TRICK', camReset: 'CAM', camLeft: 'CAM ◀', camRight: 'CAM ▶', pause: 'PAUSE', track: 'BALL' };
 const KB_ROWS: [string, string][][] = [
   'QWERTYUIOP'.split('').map((c) => [c, 'Key' + c]),
   [...'ASDFGHJKL'.split('').map((c): [string, string] => [c, 'Key' + c]), [';', 'Semicolon'], ["'", 'Quote']],
@@ -547,7 +547,7 @@ function keyboardDiagram(L: KeyLayout) {
   const space = `<div class="kr" style="--o:2.2">${cell('SPACE', 'Space', 'ks')}</div>`;
   const arrows = L.move.up.includes('ArrowUp')
     ? `<div class="kr arrows" style="--o:8.3">${cell('↑', 'ArrowUp')}</div><div class="kr arrows" style="--o:7.3">${cell('←', 'ArrowLeft')}${cell('↓', 'ArrowDown')}${cell('→', 'ArrowRight')}</div>` : '';
-  const mouse = L.mouse ? ' · <span class="kr2">MOUSE</span>: look (click to lock), left click shoot / block, right click pass' : '';
+  const mouse = L.mouse ? ' · <span class="kr2">MOUSE</span>: look (click to lock), left click shoot / block, right click pass / steal' : '';
   return `<div class="kbd">${rows}${space}${arrows}</div><div class="kleg"><b>${L.name}</b>: ${L.blurb}${mouse}</div>`;
 }
 
@@ -562,16 +562,16 @@ function controlsHtml(L: KeyLayout) {
 <tr><td>Jump / ollie</td><td>${k('jump')}</td><td>A</td><td>JUMP</td></tr>
 <tr><td>Shoot (hold, release at the line) · Dunk near rim</td><td>${k('shoot', L.mouse ? 'left click' : '')}</td><td>X</td><td>SHOOT</td></tr>
 <tr><td><b>Block</b> (shoot button without the ball)</td><td>${k('shoot', L.mouse ? 'left click' : '')}</td><td>X</td><td>BLOCK</td></tr>
-<tr><td>Pass (aim with stick) · Call for ball</td><td>${k('pass', L.mouse ? 'right click' : '')}</td><td>B</td><td>PASS</td></tr>
-<tr><td>Steal · Swipe</td><td>${k('steal')}</td><td>Y</td><td>STEAL</td></tr>
+<tr><td>Pass (aim with stick)</td><td>${k('pass', L.mouse ? 'right click' : '')}</td><td>B</td><td>PASS</td></tr>
+<tr><td><b>Steal</b> (pass button on defence) · Call for the ball (when a teammate has it)</td><td>${k('pass', L.mouse ? 'right click' : '')}</td><td>B</td><td>STEAL / CALL</td></tr>
 <tr><td><b>Ball</b> (hold): camera on the ball, skate to a loose ball; near an opponent with it, <b>defensive stance</b></td><td>${k('track', L.mouse ? 'mouse side button' : '')}</td><td>RB</td><td>BALL</td></tr>
 <tr><td>Boost (ram the carrier to body check)</td><td>${k('boost')}</td><td>LT / RT</td><td>BOOST</td></tr>
-<tr><td>Air trick (spin)</td><td>${k('trick')}</td><td>LB</td><td>TRICK</td></tr>
+<tr><td>Air trick (spin)</td><td>${k('trick')}</td><td>LB / Y</td><td>TRICK</td></tr>
 <tr><td>Pause</td><td>${k('pause', 'ESC')}</td><td>Start</td><td>II</td></tr>
 </table>
 <div class="tips">
 <b>Score:</b> hold SHOOT and release on the line. Near the rim, SHOOT dunks. Fly at the rim and a teammate lobs an <b>ALLEY-OOP</b> (3 pts).<br/>
-<b>Defend:</b> hold <b>BALL</b> to chase the ball; near the carrier you drop into a <b>defensive stance</b>, squared up between them and your rim (stronger contests, better steals). SHOOT without the ball <b>blocks</b>; time it to the release. STEAL swipes; BOOST into the carrier body-checks.<br/>
+<b>Defend:</b> hold <b>BALL</b> to chase the ball; near the carrier you drop into a <b>defensive stance</b>, squared up between them and your rim (stronger contests, better steals). Without the ball, SHOOT <b>blocks</b> (time it to the release) and PASS <b>steals</b>; BOOST into the carrier body-checks.<br/>
 <b>Style:</b> grind rails, ride walls, spin in the air. Combos refill <b>BOOST</b> and charge <b>FUNK</b>; a full FUNK makes your next shot a guaranteed +1. Land straight or you bail.<br/>
 <b>On court:</b> launch pads and boost rings, two power-ups (<b>TURBO</b> endless boost, <b>QUAKE</b> knocks rivals back), and one hazard or gimmick per court.<br/>
 <b>Crews:</b> six crews, each with a uniform, stat leanings and a <b>signature perk</b>. All are equally strong overall.<br/>
@@ -585,11 +585,12 @@ function controlsHtml(L: KeyLayout) {
 function touchHelpHtml() {
   const b = (cls: string, label: string, x: number, y: number, d: number) => `<div class="tbtn ${cls}" style="--x:${x};--y:${y};--d:${d}">${label}</div>`;
   return `<div class="thelp"><div class="thelp-pad"><div class="tcluster" style="--s:.62"><div class="tring"></div>
-${b('b-jump', 'JUMP', 0, 0, 104)}${b('b-track', 'BALL', 0, -102, 80)}${b('b-shoot', 'SHOOT', -74, -70, 80)}${b('b-pass', 'PASS', -104, 6, 66)}${b('b-boost', 'BOOST', -74, 76, 62)}${b('b-steal', 'STEAL', 74, -70, 60)}${b('b-trick', 'TRICK', 100, 2, 60)}
+${b('b-jump', 'JUMP', 0, 0, 104)}${b('b-track', 'BALL', 0, -102, 80)}${b('b-shoot', 'SHOOT', -76, -68, 84)}${b('b-pass', 'PASS', -106, 10, 74)}${b('b-boost', 'BOOST', -72, 80, 64)}${b('b-trick', 'TRICK', 80, -60, 66)}
 </div></div><ul>
 <li><b>Left thumb:</b> drag anywhere on the left half to skate</li>
 <li><b>Right thumb:</b> rests on <b>JUMP</b>; slide it onto the other buttons without lifting. Drag open space to turn the camera</li>
-<li><b>SHOOT:</b> hold, release on the line. Near the rim it dunks. Without the ball it's <b>BLOCK</b></li>
+<li><b>SHOOT:</b> hold, release on the line. Near the rim it dunks. On defence it becomes <b>BLOCK</b></li>
+<li><b>PASS:</b> on defence it becomes <b>STEAL</b>; when a teammate has the ball, <b>CALL</b> for it</li>
 <li><b>BALL</b> (hold): chase the ball, or guard the carrier in a defensive stance</li>
 <li><b>TRICK</b> in the air, then land straight. <b>BOOST</b> into the carrier to knock them loose</li>
 </ul></div>`;
@@ -673,7 +674,7 @@ const photoHelp = () => {
       : (() => {
         const L = input.layout, k = (a: Parameters<typeof keysFor>[1]) => keysFor(L, a).join('/');
         const look = L.mouse ? 'mouse look (click)' : `${k('camLeft')} / ${k('camRight')} or mouse look`;
-        return `${k('move')} move · ${look} · ${k('jump')} / ${k('boost')} up / down · ${k('steal')} / ${k('trick')} or wheel zoom · , / . scrub · ${k('shoot')}${L.mouse ? ' or click' : ''} SNAP · ${k('pass')} filter · H markers · ${k('camReset')} reset · ESC back`;
+        return `${k('move')} move · ${look} · ${k('jump')} / ${k('boost')} up / down · ${k('track')} / ${k('trick')} or wheel zoom · , / . scrub · ${k('shoot')}${L.mouse ? ' or click' : ''} SNAP · ${k('pass')} filter · H markers · ${k('camReset')} reset · ESC back`;
       })();
   const tl = photo.scrub && game
     ? `<span class="ptl"><i>${d === 'keyboard' ? ',' : ''}</i><em><u style="left:${(100 * (game.replay.t - game.replay.t0) / Math.max(0.01, game.replay.t1 - game.replay.t0)).toFixed(1)}%"></u></em><i>${d === 'keyboard' ? '.' : ''}</i>${(game.replay.t - game.replay.t1).toFixed(1)}s</span>`
@@ -769,7 +770,7 @@ function updatePhoto(dt: number, f: typeof input.frame) {
   photo.pos.z += (fz * f.moveY + fx * f.moveX) * sp;
   photo.pos.y += ((f.down.jump ? 1 : 0) - (f.down.boost ? 1 : 0)) * sp;
   // zoom
-  photo.fov = THREE.MathUtils.clamp(photo.fov + ((f.down.trick ? 1 : 0) - (f.down.steal ? 1 : 0)) * 40 * dt + photoWheel * 3, 18, 100);
+  photo.fov = THREE.MathUtils.clamp(photo.fov + ((f.down.trick ? 1 : 0) - (f.down.track ? 1 : 0)) * 40 * dt + photoWheel * 3, 18, 100);
   photoWheel = 0;
   // stay near the action and inside the arena, above the floor
   const off = photo.pos.clone().sub(h);
@@ -954,7 +955,7 @@ function step(now: number) {
       acc += dt;
       let n = 0;
       while (acc >= STEP && n < 4) { game.update(STEP); acc -= STEP; n++; input.consumeEdges(); }
-      if (input.lastDevice === 'touch') touch.setShootLabel(game.ball.owner === game.human);
+      if (input.lastDevice === 'touch') { const own = game.ball.owner; touch.setPossession(own === game.human ? 'me' : own && own.team === game.human.team ? 'team' : 'them'); }
       if (!game.paused) coach.update(n * STEP, game, input.lastDevice, input.layout);
       if (acc > STEP * 4) acc = 0;
     }
