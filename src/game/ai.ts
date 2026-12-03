@@ -54,6 +54,11 @@ export class AIBrain {
       this.think = 0.12 + (1 - this.skill) * 0.15 + rand(0, 0.05);
       this.decide(g);
     }
+    // the player is flying at the rim: don't wait for the next think tick to throw the lob
+    if (s.hasBall(g) && !s.shooting && s.state !== 'dunk' && !this.pressPass) {
+      const f = this.oopFlyer(g);
+      if (f?.isHuman) this.pressPass = f;
+    }
     // fire queued button presses
     if (this.pressShoot) { if (s.hasBall(g)) { it.shootPressed = true; it.shoot = true; } this.pressShoot = false; }
     // a block leap is the shoot button without the ball: never let a queued block turn into a shot
@@ -155,6 +160,20 @@ export class AIBrain {
     return this.loose(g);
   }
 
+  /** A teammate in the air heading for the rim, worth an alley-oop lob. The player gets a much
+   *  bigger window: any real air toward the rim earns the lob. */
+  oopFlyer(g: Game): Skater | null {
+    const s = this.s, hoop = g.attackHoop(s.team);
+    return g.skaters.find((m) => {
+      if (m.team !== s.team || m === s || (m.state !== 'air' && m.state !== 'wall')) return false;
+      const ground = g.world.groundAt(m.pos.x, m.pos.z);
+      if (m.pos.y - ground < (m.isHuman ? 0.45 : 0.8)) return false;
+      // where they'll be when the lob arrives: must be in front of the board and close to the rim
+      tmp.copy(m.pos).addScaledVector(m.vel, 0.45);
+      return (tmp.x - hoop.boardX) * hoop.toCourt > 0.4 && hDist(tmp, hoop.rim) < (m.isHuman ? 8.5 : 6.5);
+    }) ?? null;
+  }
+
   // ---- with the ball ------------------------------------------------------
   private carrier(g: Game) {
     const s = this.s;
@@ -174,13 +193,8 @@ export class AIBrain {
     if (s.shooting || s.state === 'dunk') return;
 
     // a teammate is flying at the rim: throw the lob
-    const flyer = g.skaters.find((m) => {
-      if (m.team !== s.team || m === s || (m.state !== 'air' && m.state !== 'wall') || m.pos.y < 0.8) return false;
-      // where they'll be when the lob arrives: must be in front of the board and close to the rim
-      tmp.copy(m.pos).addScaledVector(m.vel, 0.45);
-      return (tmp.x - hoop.boardX) * hoop.toCourt > 0.4 && hDist(tmp, hoop.rim) < 6.5;
-    });
-    if (flyer && Math.random() < (flyer.isHuman ? 0.9 : 0.75)) { this.pressPass = flyer; return; }
+    const flyer = this.oopFlyer(g);
+    if (flyer && Math.random() < (flyer.isHuman ? 1 : 0.75)) { this.pressPass = flyer; return; }
     // grab a nearby power-up if nobody is on us
     const pw = g.arena.inter.powers.find((p) => p.type && hDist(p.pos, s.pos) < 4.5);
     if (pw && nearest > 2.5) { this.target.copy(pw.pos); this.arrive = 0.2; this.boost = false; return; }
@@ -312,7 +326,7 @@ export class AIBrain {
     this.arrive = 2;
     // alley-oop run: line up behind a launch pad by the rim and charge over it
     this.oopT -= 0.15;
-    if (this.oopPhase === 0 && s.def.role !== 'sniper' && Math.random() < 0.05 * this.skill && hDist(carrier.pos, hoop.rim) > 6) {
+    if (this.oopPhase === 0 && s.def.role !== 'sniper' && Math.random() < (carrier.isHuman ? 0.12 : 0.05) * this.skill && hDist(carrier.pos, hoop.rim) > 6) {
       const pads = g.arena.inter.pads.filter((p) => Math.abs(p.pos.x - hoop.rim.x) < 6);
       if (pads.length) {
         const pad = pads.reduce((a, b) => (hDist(a.pos, s.pos) < hDist(b.pos, s.pos) ? a : b));

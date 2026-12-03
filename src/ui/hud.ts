@@ -26,6 +26,8 @@ export class HUD {
   private lastA = -1; private lastB = -1;
   private board: HTMLElement;
   private nameA!: HTMLElement; private nameB!: HTMLElement;
+  private ptr!: HTMLElement;
+  private bankEl!: HTMLElement; private bankN = -2;
   private powerEl: HTMLElement; private powerFill: HTMLElement; private powerName: HTMLElement;
 
   /** Re-label and re-colour the scoreboard for the crews in this match. */
@@ -62,6 +64,8 @@ export class HUD {
     const ft = el('div', 'mtrack', fm);
     this.funkFill = el('div', 'mfill', ft);
 
+    this.bankEl = el('div', 'bank hidden', meters);
+    this.ptr = el('div', 'ballptr hidden', this.root, '<i></i><b>●</b>');
     this.meter = el('div', 'shotmeter hidden', this.root);
     const mt = el('div', 'smtrack', this.meter);
     const sweet = this.sweet = el('div', 'smsweet', mt);
@@ -117,6 +121,26 @@ export class HUD {
     const full = funk >= 1;
     this.funkLabel.textContent = full ? 'FUNK READY!' : 'FUNK';
     this.funkFill.parentElement!.parentElement!.classList.toggle('ready', full);
+  }
+  /** Edge-of-screen arrow toward an off-screen ball, coloured by who has it (null hides it). */
+  ballPointer(x: number, y: number, ang: number, color: string | null) {
+    this.ptr.classList.toggle('hidden', !color);
+    if (!color) return;
+    this.ptr.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
+    this.ptr.style.setProperty('--c', color);
+    this.ptr.style.setProperty('--a', `${ang.toFixed(3)}rad`);
+  }
+  /** Style bank while you carry the ball: trick count and the bonus it's worth (-1 hides it). */
+  setBank(n: number, bonus: (n: number) => number) {
+    if (n === this.bankN) return;
+    const grew = n > this.bankN && this.bankN >= 0;
+    this.bankN = n;
+    this.bankEl.classList.toggle('hidden', n < 0);
+    if (n < 0) return;
+    const b = bonus(n), next = [2, 4, 6].find((k) => k > n);
+    this.bankEl.innerHTML = `<b>STYLE BANK</b> ${n} TRICK${n === 1 ? '' : 'S'}${b ? ` <i>+${b} PTS</i>` : ''}${next ? `<u>${next - n} more for +${b + 1}</u>` : ''}`;
+    this.bankEl.classList.toggle('paid', b > 0);
+    if (grew) this.bump(this.bankEl);
   }
   shotMeter(x: number, y: number, charge: number | null, win = SHOT_PERFECT_WIN) {
     if (charge === null) { this.meter.classList.add('hidden'); return; }

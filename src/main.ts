@@ -12,6 +12,9 @@ import { japanMap } from './ui/japanmap';
 import { Coach } from './ui/coach';
 import { routeMap, trip as travel, fmtH } from './ui/japanmap';
 import { TWISTS, planTrip, stopRival, recordResult, finished, loadTrip, saveTrip, tripsDone, type Trip } from './game/roadtrip';
+import { trickById } from './game/tricks';
+import { GoalsChallenge, AttackChallenge, DunkChallenge, goalStars, goalsFor, bestScore, type ChallengeResult } from './game/challenge';
+import type { SkaterStats } from './game/skater';
 import { CharacterModel } from './game/character';
 import type { AnimInput } from './game/anim';
 import { HUD } from './ui/hud';
@@ -29,12 +32,12 @@ import { GAME_TITLE, GAME_SUBTITLE, MATCH, COLORS } from './config';
 // ---------------------------------------------------------------------------
 // settings
 // ---------------------------------------------------------------------------
-interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; replays: number; speed: number; keys: number; tips: boolean; camera: number; arena?: string; team?: string; rival?: string; }
+interface Settings { quality: number; music: number; sfx: number; invertY: boolean; difficulty: number; length: number; replays: number; speed: number; keys: number; tips: boolean; camera: number; player: number; arena?: string; team?: string; rival?: string; }
 const QUALITY = ['AUTO', 'LOW', 'MEDIUM', 'HIGH'];
 // AUTO = MEDIUM effects with dynamic resolution
 const DIFF = ['CHILL', 'STREET', 'LEGEND'];
 const LENGTHS = [120, 180, 300];
-const defaults: Settings = { quality: 0, music: 8, sfx: 9, invertY: false, difficulty: 1, length: 1, replays: 0, speed: 1, keys: 0, tips: true, camera: 0 };
+const defaults: Settings = { quality: 0, music: 8, sfx: 9, invertY: false, difficulty: 1, length: 1, replays: 0, speed: 1, keys: 0, tips: true, camera: 0, player: 0 };
 const CAMERAS = ['CHASE', 'BROADCAST'] as const;
 const SPEEDS = [['SLOW', 0.7], ['NORMAL', 0.8], ['FAST', 1.0]] as const;
 const REPLAYS = ['HIGHLIGHTS', 'ALL', 'OFF'] as const;
@@ -42,11 +45,11 @@ function loadSettings(): Settings {
   let s: Settings;
   try { s = { ...defaults, ...JSON.parse(localStorage.getItem('skyriot.settings') || '{}') }; } catch { s = { ...defaults }; }
   // saves from older versions (or hand edits) may hold indices that no longer exist
-  const idx = (k: 'quality' | 'difficulty' | 'length' | 'replays' | 'speed' | 'keys' | 'music' | 'sfx' | 'camera', n: number) => {
+  const idx = (k: 'quality' | 'difficulty' | 'length' | 'replays' | 'speed' | 'keys' | 'music' | 'sfx' | 'camera' | 'player', n: number) => {
     const v = s[k];
     if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v >= n) (s as unknown as Record<string, number>)[k] = defaults[k];
   };
-  idx('quality', 4); idx('difficulty', 3); idx('length', LENGTHS.length); idx('replays', REPLAYS.length); idx('speed', SPEEDS.length); idx('keys', 4); idx('music', 11); idx('sfx', 11); idx('camera', CAMERAS.length);
+  idx('quality', 4); idx('difficulty', 3); idx('length', LENGTHS.length); idx('replays', REPLAYS.length); idx('speed', SPEEDS.length); idx('keys', 4); idx('music', 11); idx('sfx', 11); idx('camera', CAMERAS.length); idx('player', 3);
   return s;
 }
 function saveSettings(s: Settings) { try { localStorage.setItem('skyriot.settings', JSON.stringify(s)); } catch { /* private mode */ } }
@@ -229,7 +232,7 @@ function crewModels(t: Team) {
 }
 function showLineup(a: Team, b: Team | null) {
   lineup.clear();
-  crewModels(a).forEach((m, i) => { m.root.position.set(-1.3 - i * 1.15, 0, i === 0 ? 0.4 : 0); m.root.rotation.set(0, 0.35, 0); lineup.add(m.root); });
+  crewModels(a).forEach((m, i) => { m.root.position.set(-1.3 - i * 1.15, 0, i === settings.player ? 0.9 : 0); m.root.rotation.set(0, 0.35, 0); lineup.add(m.root); });
   if (b) crewModels(b).forEach((m, i) => { m.root.position.set(1.3 + i * 1.15, 0, i === 0 ? 0.4 : 0); m.root.rotation.set(0, -0.35, 0); lineup.add(m.root); });
   if (!lineup.parent) scene.add(lineup);
   lineupOn = true;
@@ -238,18 +241,29 @@ function showLineup(a: Team, b: Team | null) {
 }
 function clearLineup() { lineup.clear(); scene.remove(lineup); lineupOn = false; if (arena) arena.inter.keepClear = null; }
 
-function statBars(t: Team) {
-  const st = teamStats(t);
+const ROLES: Record<string, [string, string]> = {
+  flash: ['FLASH', 'quick, slick handles, flips and flair'],
+  bruiser: ['BRUISER', 'body checks, blocks and rim-rattling dunks'],
+  sniper: ['SNIPER', 'deep range and a soft touch'],
+};
+function statBars(t: Team | SkaterStats) {
+  const st = 'members' in t ? teamStats(t) : t;
   const rows: [string, number][] = [['SPD', st.speed], ['SHT', st.shooting], ['HDL', st.handling], ['DEF', st.defense], ['TRK', st.tricks]];
   // 0.85..1.25 maps onto the bar
   return '<div class="cb">' + rows.map(([k, v]) => `<span><i>${k}</i><em><u style="width:${Math.round(Math.max(0.06, Math.min(1, (v - 0.85) / 0.4)) * 100)}%"></u></em></span>`).join('') + '</div>';
 }
 
-function crewCard(t: Team, label: string) {
-  const roles: Record<string, string> = { flash: 'FLASH', bruiser: 'BRUISER', sniper: 'SNIPER' };
+/** Crew card. With `pick`, the roster is selectable and the bars show the picked skater (your crew). */
+function crewCard(t: Team, label: string, pick?: number) {
+  const you = pick !== undefined ? t.members[pick] : null;
+  const sig = you?.tricks ? trickById(you.tricks.signature)?.name : '';
+  const roster = `<div class="cr${pick !== undefined ? ' pick' : ''}">${t.members.map((m, i) => `<span class="${i === pick ? 'me' : ''}"><b>${m.name}</b> ${ROLES[m.role][0]}</span>`).join('')}</div>`;
   return `<div class="crew" style="--c:${t.colors.css}"><div class="cl">${label}</div><div class="cn">${t.name}</div>`
     + `<div class="cm">“${t.motto}”</div><div class="cs">${t.style}</div>`
-    + `<div class="cp"><b>${t.perk.name}</b> ${t.perk.desc}</div>${statBars(t)}<div class="cr">${t.members.map((m) => `<span><b>${m.name}</b> ${roles[m.role]}</span>`).join('')}</div>`
+    + `<div class="cp"><b>${t.perk.name}</b> ${t.perk.desc}</div>`
+    + (you
+      ? `${roster}<div class="cyou"><b>YOU: ${you.name}</b> ${ROLES[you.role][1]}${sig ? ` · signature <i>${sig}</i>` : ''}</div>${statBars(you.stats)}`
+      : `${statBars(t)}${roster}`)
     + `<div class="ch">HOME COURT: ${ARENAS.find((a) => a.id === t.home)?.name ?? ''}</div></div>`;
 }
 
@@ -257,7 +271,9 @@ function crewCard(t: Team, label: string) {
  * Match setup on one screen: your crew, the rival, and the court. The court follows the rival's
  * home (your home in Free Skate) until the player picks one by hand.
  */
-function crewMenu(mode: Mode) {
+type Solo = 'attack' | 'dunk';
+const SOLO_NAME: Record<Solo, string> = { attack: 'SCORE ATTACK', dunk: 'DUNK CONTEST' };
+function crewMenu(mode: Mode, solo?: Solo) {
   let courtAuto = true;
   const autoCourt = () => (mode === 'match' ? rivalFor(teamById(settings.team)) : teamById(settings.team)).home;
   const court = () => settings.arena ?? 'skydeck';
@@ -266,12 +282,15 @@ function crewMenu(mode: Mode) {
     setArena(court());
   };
   const courtName = () => ARENAS.find((a) => a.id === court())?.name ?? '';
-  const subText = () => `${mode === 'match' ? 'QUICK MATCH' : 'FREE SKATE'} • ${courtName()}`;
+  const soloInfo = () => solo === 'attack' ? `BEST ${bestScore('attack', court()).toLocaleString()}`
+    : solo === 'dunk' ? `BEST ${bestScore('dunk', court()).toFixed(1)} / 90`
+    : `GOALS ${'★'.repeat(goalStars(court()))}${'☆'.repeat(goalsFor(court()).length - goalStars(court()))}`;
+  const subText = () => `${mode === 'match' ? 'QUICK MATCH' : solo ? SOLO_NAME[solo] : 'FREE SKATE'} • ${courtName()}${mode === 'freeskate' ? ' • ' + soloInfo() : ''}`;
   const info = () => {
     const mine = teamById(settings.team);
     const rival = mode === 'match' ? rivalFor(mine) : null;
     const a = ARENAS.find((x) => x.id === court());
-    return `<div class="crews">${crewCard(mine, 'YOUR CREW')}${rival ? '<div class="vs">VS</div>' + crewCard(rival, 'RIVAL CREW') : ''}</div>`
+    return `<div class="crews">${crewCard(mine, 'YOUR CREW', settings.player)}${rival ? '<div class="vs">VS</div>' + crewCard(rival, 'RIVAL CREW') : ''}</div>`
       + `<div class="courtblurb"><b>${a?.name ?? ''}</b> ${a?.blurb ?? ''}</div>`
       + japanMap(mine, rival, court(), TEAMS);
   };
@@ -305,13 +324,15 @@ function crewMenu(mode: Mode) {
   };
   const items = [
     { label: 'YOUR CREW', value: () => teamById(settings.team).short, change: cycle('team') },
+    { label: 'PLAY AS', value: () => { const m = teamById(settings.team).members[settings.player]; return `${m.name} · ${ROLES[m.role][0]}`; },
+      change: (d: number) => { settings.player = (settings.player + d + 3) % 3; refresh(); } },
     ...(mode === 'match' ? [{ label: 'RIVAL CREW', value: () => rivalFor(teamById(settings.team)).short, change: cycle('rival') }] : []),
     { label: 'COURT', value: () => (courtAuto ? '★ ' : '') + (ARENAS.find((a) => a.id === court())?.short ?? ''), change: cycleCourt },
-    { label: mode === 'match' ? 'TIP OFF' : 'SKATE', action: () => startGame(mode) },
+    { label: mode === 'match' ? 'TIP OFF' : solo ? 'GO!' : 'SKATE', action: () => startGame(mode, undefined, solo) },
     { label: 'BACK', action: () => { clearLineup(); mainMenu(); } },
   ];
   menu.show({
-    title: mode === 'match' ? 'MATCH SETUP' : 'FREE SKATE', subtitle: subText(), back: () => { clearLineup(); mainMenu(); }, cls: 'crewsel',
+    title: mode === 'match' ? 'MATCH SETUP' : solo ? SOLO_NAME[solo] : 'FREE SKATE', subtitle: subText(), back: () => { clearLineup(); mainMenu(); }, cls: 'crewsel',
     items, html: `<div class="crewinfo"></div>`, startAt: items.length - 2,
   });
   refresh();
@@ -447,6 +468,18 @@ function tripComplete(t: Trip) {
   });
 }
 
+function challengeMenu() {
+  menu.show({
+    title: 'CHALLENGES', subtitle: 'solo, against the clock and the judges', back: mainMenu,
+    items: [
+      { label: 'SCORE ATTACK', action: () => crewMenu('freeskate', 'attack') },
+      { label: 'DUNK CONTEST', action: () => crewMenu('freeskate', 'dunk') },
+      { label: 'BACK', action: mainMenu },
+    ],
+    footer: 'SCORE ATTACK: 60 seconds, every bucket x100, tricks with the ball multiply it · DUNK CONTEST: 3 dunks, 3 judges, out of 10 each',
+  });
+}
+
 function mainMenu() {
   hud.show(false);
   touch.show(false);
@@ -457,6 +490,7 @@ function mainMenu() {
       { label: 'QUICK MATCH', action: () => crewMenu('match') },
       { label: tripLabel(), action: roadTripMenu },
       { label: 'FREE SKATE', action: () => crewMenu('freeskate') },
+      { label: 'CHALLENGES', action: challengeMenu },
       { label: 'HOW TO PLAY', action: () => howTo(mainMenu) },
       { label: 'JUKEBOX', action: () => jukebox(mainMenu) },
       { label: 'SETTINGS', action: () => settingsMenu(mainMenu) },
@@ -574,6 +608,7 @@ function controlsHtml(L: KeyLayout) {
 <div class="tips">
 <b>Score:</b> hold SHOOT and release on the line. Near the rim, SHOOT dunks. Fly at the rim and a teammate lobs an <b>ALLEY-OOP</b> (3 pts).<br/>
 <b>Defend:</b> hold <b>BALL</b> to chase the ball; near the carrier you drop into a <b>defensive stance</b>, squared up between them and your rim (stronger contests, better steals). Without the ball, SHOOT <b>blocks</b> (time it to the release) and PASS <b>steals</b>; BOOST into the carrier body-checks.<br/>
+<b>Style bank:</b> every trick you pull while holding the ball is banked; score with 2+ banked for +1, 4+ for +2, 6+ for +3.<br/>
 <b>Style:</b> grind rails, ride walls, spin in the air. Combos refill <b>BOOST</b> and charge <b>FUNK</b>; a full FUNK makes your next shot a guaranteed +1. Land straight or you bail.<br/>
 <b>On court:</b> launch pads and boost rings, two power-ups (<b>TURBO</b> endless boost, <b>QUAKE</b> knocks rivals back), and one hazard or gimmick per court.<br/>
 <b>Crews:</b> six crews, each with a uniform, stat leanings and a <b>signature perk</b>. All are equally strong overall.<br/>
@@ -860,11 +895,30 @@ function results(score: [number, number]) {
 
 /** Explicit match setup (Road Trip); Quick Match and Free Skate read the saved settings instead. */
 interface StartOpts { team: string; rival: string; court: string; rivalBoost: number; length?: number; trip?: boolean }
-let lastStart: { mode: Mode; opts?: StartOpts } = { mode: 'match' };
-const restart = () => startGame(lastStart.mode, lastStart.opts);
+let lastStart: { mode: Mode; opts?: StartOpts; solo?: Solo } = { mode: 'match' };
+const restart = () => startGame(lastStart.mode, lastStart.opts, lastStart.solo);
 
-function startGame(mode: Mode, opts?: StartOpts) {
-  lastStart = { mode, opts };
+function soloResults(r: ChallengeResult) {
+  if (!game) return;
+  game.paused = true;
+  input.exitPointerLock();
+  touch.show(false);
+  hud.show(false);
+  const solo = r.kind;
+  const sc = solo === 'attack' ? r.score.toLocaleString() : `${r.score.toFixed(1)} / 90`;
+  menu.show({
+    title: r.best ? 'NEW BEST!' : SOLO_NAME[solo], subtitle: `${sc} · ${r.detail}`, cls: r.best ? 'win' : '',
+    items: [
+      { label: 'TRY AGAIN', action: restart },
+      { label: 'CHANGE COURT', action: () => quitToMenu(() => crewMenu('freeskate', solo)) },
+      { label: 'MAIN MENU', action: () => quitToMenu() },
+    ],
+    footer: `BEST ON THIS COURT: ${solo === 'attack' ? bestScore('attack', arena.id).toLocaleString() : bestScore('dunk', arena.id).toFixed(1)}`,
+  });
+}
+
+function startGame(mode: Mode, opts?: StartOpts, solo?: Solo) {
+  lastStart = { mode, opts, solo };
   if (input.lastDevice === 'touch') enterFullscreen(); // back into fullscreen if the player swiped out
   menu.hide();
   clearLineup();
@@ -877,10 +931,14 @@ function startGame(mode: Mode, opts?: StartOpts) {
   hud.setTeams();
   game = new Game({
     scene, arena, input, hud, overlay, audio, music, mode,
-    teamA: mine.members, teamB: rival.members, difficulty: settings.difficulty / 2, rivalBoost: opts?.rivalBoost ?? 0,
+    teamA: mine.members, teamB: rival.members, difficulty: settings.difficulty / 2, rivalBoost: opts?.rivalBoost ?? 0, humanSlot: settings.player,
     replays: (['highlights', 'all', 'off'] as const)[settings.replays] ?? 'highlights',
     timeScale: SPEEDS[settings.speed]?.[1] ?? 0.8,
     camera: settings.camera === 1 ? 'broadcast' : 'chase',
+    challenge: mode !== 'freeskate' ? undefined
+      : solo === 'attack' ? (g) => new AttackChallenge(g, arena.id, soloResults)
+        : solo === 'dunk' ? (g) => new DunkChallenge(g, arena.id, soloResults)
+          : (g) => new GoalsChallenge(g, arena.id),
     onEnd: (s) => results(s),
   });
   applyQuality();

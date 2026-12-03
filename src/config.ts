@@ -60,6 +60,15 @@ export const MATCH = {
   inboundProtect: 1.4,
 };
 
+/** Style bank: tricks pulled while carrying the ball pay bonus points on the bucket. */
+export const BANK = {
+  /** tricks needed for +1, +2, +3 */
+  steps: [2, 4, 6],
+  /** names that are basketball plays, not tricks */
+  skip: new Set(['SCORE', 'FROM DOWNTOWN', 'STEAL!', 'REJECTED!', 'STUFFED!', 'BODY CHECK!', 'BOOST RING']),
+};
+export function bankBonus(n: number) { return BANK.steps.filter((k) => n >= k).length; }
+
 export const STYLE = {
   comboWindow: 1.1, // seconds on the ground before a combo banks
   grindPerSec: 120,

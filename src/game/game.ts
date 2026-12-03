@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BALL, COLORS, HOOP, MATCH, PHYS } from '../config';
+import { BALL, COLORS, HOOP, MATCH, PHYS, bankBonus } from '../config';
 import { clamp, hDist, hLen, pick, rand } from '../core/math';
 import type { Input, Frame } from '../core/input';
 import type { Arena } from '../world/arena';
@@ -22,8 +22,17 @@ import { inked, toon } from '../render/toon';
 import type { InteractHooks, PowerType } from '../world/interactive';
 import { POWER_COLORS } from '../world/interactive';
 import { beatClock } from './anim';
+import type { Challenge } from './challenge';
 
 export type Mode = 'match' | 'freeskate';
+/** What the player just did, for solo challenges (goals, Score Attack, Dunk Contest). */
+export type GameEvent =
+  | { t: 'trick'; name: string }
+  | { t: 'combo'; points: number; names: string[] }
+  | { t: 'launch' }
+  | { t: 'dunk'; name: string; air: number; bank: number }
+  | { t: 'score'; shot: ShotInfo }
+  | { t: 'lost' };
 type State = 'intro' | 'play' | 'scored' | 'end';
 
 const tmp = new THREE.Vector3();
@@ -44,6 +53,10 @@ export interface GameOpts {
   replays?: 'highlights' | 'all' | 'off';
   /** extra skill for the rival crew only (Road Trip twists), same 0..1 scale */
   rivalBoost?: number;
+  /** which member of the player's crew the player controls (0..2) */
+  humanSlot?: number;
+  /** a solo challenge on top of Free Skate */
+  challenge?: (g: Game) => Challenge;
   onEnd?: (score: [number, number]) => void;
 }
 
@@ -75,6 +88,9 @@ export class Game implements GameCtx {
   private humanArrow: THREE.Mesh;
   private carrierRing: THREE.Mesh;
   private mateMarkers: THREE.Mesh[] = [];
+  /** the player's floor ring (open toward where they face) and the loose-ball marker (floor ring + drop line) */
+  private humanRing!: THREE.Mesh;
+  private ballMark!: THREE.Group;
   private trails = new Map<Skater, Trail>();
   styleScore = 0;
   /** 0..1 visual punch for post-processing on big moments */
@@ -93,6 +109,9 @@ export class Game implements GameCtx {
   private rcam = { init: false, start: new THREE.Vector3(), side: 1, ang0: 0, look: new THREE.Vector3() };
   /** let the AI drive the player's skater too (attract mode / testing) */
   autopilot = false;
+  /** seconds of freeze-frame left (see impact) */
+  hitStopT = 0;
+  private lobCueT = -9;
 
   /** vocal calls come from the current track, so each court's shouts match its music */
   get calls(): VoxCalls { return this.o.music?.track?.calls ?? RADIO_888.calls; }
@@ -104,11 +123,12 @@ export class Game implements GameCtx {
     const sc = o.scene;
     sc.add(this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points, this.puffs.points, this.waves.group);
 
-    const defsA = o.mode === 'freeskate' ? o.teamA.slice(0, 1) : o.teamA;
+    const slot = clamp(Math.round(o.humanSlot ?? 0), 0, o.teamA.length - 1);
+    const defsA = o.mode === 'freeskate' ? [o.teamA[slot]] : o.teamA;
     const defsB = o.mode === 'freeskate' ? [] : o.teamB;
     defsA.forEach((d, i) => this.addSkater(d, 0, i));
     defsB.forEach((d, i) => this.addSkater(d, 1, i));
-    this.human = this.skaters[0];
+    this.human = this.skaters[o.mode === 'freeskate' ? 0 : slot];
     this.human.isHuman = true;
     for (const s of this.skaters) if (!s.isHuman) this.brains.set(s, new AIBrain(s, Math.min(1.05, 0.55 + o.difficulty * 0.4 + (s.team === 0 ? 0.05 : (o.rivalBoost ?? 0) * 0.4))));
 
@@ -128,10 +148,43 @@ export class Game implements GameCtx {
     ringGeo.rotateX(-Math.PI / 2);
     this.carrierRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false }));
     sc.add(this.carrierRing);
+    // the player: a bright floor ring with a notch that points where they're facing
+    const hr = new THREE.RingGeometry(0.58, 0.8, 32, 1, 0.35, Math.PI * 2 - 0.7);
+    hr.rotateX(-Math.PI / 2);
+    this.humanRing = new THREE.Mesh(hr, new THREE.MeshBasicMaterial({ color: 0xfffbe0, transparent: true, opacity: 0.95, depthWrite: false }));
+    this.humanRing.renderOrder = 2;
+    sc.add(this.humanRing);
+    // a loose ball: a yellow target on the floor beneath it and a thin line down from it
+    this.ballMark = new THREE.Group();
+    const br = new THREE.RingGeometry(0.34, 0.48, 24);
+    br.rotateX(-Math.PI / 2);
+    const bm = new THREE.MeshBasicMaterial({ color: 0xffd400, transparent: true, opacity: 0.9, depthWrite: false });
+    const ring = new THREE.Mesh(br, bm);
+    const line = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1, 6).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0xffd400, transparent: true, opacity: 0.45, depthWrite: false }));
+    line.name = 'line';
+    this.ballMark.add(ring, line);
+    sc.add(this.ballMark);
 
     this.arena.ambientInteractives = false;
     this.setupReplay();
     this.reset();
+    this.challenge = o.challenge?.(this) ?? null;
+  }
+
+  challenge: Challenge | null = null;
+  /** Score Attack: how long the ball has been loose */
+  looseFor = 0;
+  private hadBall = false;
+  private emit(ev: GameEvent) { this.challenge?.event(this, ev); }
+  /** solo modes: hand the ball straight back to the player */
+  returnBall() { if (this.ball.owner !== this.human) this.ball.give(this.human); this.looseFor = 0; }
+  /** solo modes: back to the start spot with the ball */
+  respawn() {
+    const h = this.human;
+    h.spawn(this.arena.spawns[0][0], Math.PI / 2);
+    h.combo = { names: [], points: 0, timer: 0, active: false };
+    this.ball.give(h);
+    this.camera.snapBehind(h);
   }
 
   // ---------------------------------------------------------------------------
@@ -186,6 +239,7 @@ export class Game implements GameCtx {
   /** hide/show the gameplay markers (player arrow, carrier ring, teammate pips) — photo mode */
   setMarkersVisible(v: boolean) {
     this.humanArrow.visible = v;
+    this.humanRing.visible = v;
     for (const m of this.mateMarkers) m.visible = v;
     this.markersOn = v;
     this.carrierRing.visible = v && !!this.ball.owner;
@@ -193,7 +247,7 @@ export class Game implements GameCtx {
   private markersOn = true;
 
   private get liveMarkers(): THREE.Object3D[] {
-    return [this.humanArrow, this.carrierRing, this.ball.trail, ...this.mateMarkers, ...[...this.trails.values()].map((t) => t.mesh)];
+    return [this.humanArrow, this.humanRing, this.ballMark, this.carrierRing, this.ball.trail, ...this.mateMarkers, ...[...this.trails.values()].map((t) => t.mesh)];
   }
 
   private beginReplay() {
@@ -211,6 +265,7 @@ export class Game implements GameCtx {
     this.replay.stop();
     this.pendingReplay = null;
     this.humanArrow.visible = true;
+    this.humanRing.visible = this.markersOn;
     for (const m of this.mateMarkers) m.visible = true;
     this.o.hud.replay(false);
     this.o.audio?.muffle(0);
@@ -289,12 +344,13 @@ export class Game implements GameCtx {
     const sc = this.o.scene;
     for (const s of this.skaters) sc.remove(s.model.root, s.shadow);
     for (const t of this.trails.values()) sc.remove(t.mesh);
-    sc.remove(this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points, this.puffs.points, this.waves.group, this.humanArrow, this.carrierRing, ...this.mateMarkers);
+    sc.remove(this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points, this.puffs.points, this.waves.group, this.humanArrow, this.humanRing, this.ballMark, this.carrierRing, ...this.mateMarkers);
     // free the GPU side of everything this match created (the arena itself is cached and reused)
     for (const o of [...this.skaters.flatMap((x) => [x.model.root, x.shadow]), ...[...this.trails.values()].map((t) => t.mesh),
-      this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points, this.puffs.points, this.waves.group, this.humanArrow, this.carrierRing, ...this.mateMarkers]) disposeTree(o);
+      this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points, this.puffs.points, this.waves.group, this.humanArrow, this.humanRing, this.ballMark, this.carrierRing, ...this.mateMarkers]) disposeTree(o);
     this.o.audio?.loop('roll', 0);
     this.o.audio?.loop('grind', 0);
+    this.challenge?.dispose();
   }
 
   reset() {
@@ -313,7 +369,7 @@ export class Game implements GameCtx {
     if (this.o.mode === 'freeskate') {
       this.state = 'play';
       this.ball.give(this.human);
-      this.o.hud.announce('FREE SKATE', '#1ee3ff', 'grind • air • dunk');
+      if (!this.o.challenge) this.o.hud.announce('FREE SKATE', '#1ee3ff', 'grind • air • dunk');
     } else {
       this.state = 'intro';
       this.stateT = 0;
@@ -374,14 +430,27 @@ export class Game implements GameCtx {
     this.ball.release(v, from);
     this.ball.shot = { shooter: s, team: s.team, points: (three ? 3 : 2) + (funk ? 1 : 0), funk, dunk: false, t: 0, hoop, quality, blockable: true };
     this.ball.funkGlow = funk ? 1 : 0;
+    const bank = this.payBank(s, this.ball.shot);
     if (s.isHuman) {
-      if (funk) { this.o.hud.call('FUNK SHOT!', 1); this.o.overlay.doFlash('#ff2ee0', 0.35); }
-      else if (perfect) this.o.hud.call('PERFECT!', 1);
-      else if (quality > 0.75) this.o.hud.call('GOOD', 1);
-      else this.o.hud.call(quality > 0.4 ? 'OKAY…' : 'BRICK?!', 1);
+      const extra = bank ? ` +${bank.bonus} STYLE` : '';
+      if (funk) { this.o.hud.call('FUNK SHOT!' + extra, 1); this.o.overlay.doFlash('#ff2ee0', 0.35); }
+      else if (perfect) this.o.hud.call('PERFECT!' + extra, 1);
+      else if (quality > 0.75) this.o.hud.call('GOOD' + extra, 1);
+      else this.o.hud.call((quality > 0.4 ? 'OKAY…' : 'BRICK?!') + extra, 1);
     }
     this.sfx('shoot', s.pos);
     if (funk) this.o.music?.stinger([{ s: this.calls.funkShot }, { s: 'orch', ch: 'brass', at: 0 }], 1);
+  }
+
+  /** Cash the shooter's style bank into the shot: 2+ tricks with the ball = +1, 4+ = +2, 6+ = +3. */
+  private payBank(s: Skater, shot: ShotInfo) {
+    const n = s.bankNow();
+    s.bank = 0;
+    const bonus = bankBonus(n);
+    if (!bonus) return null;
+    shot.points += bonus;
+    shot.style = { n, bonus };
+    return shot.style;
   }
 
   /** Block at the moment of release. Returns true if the shot was swatted. */
@@ -421,9 +490,8 @@ export class Game implements GameCtx {
     o.model.animator.trigger('swipe');
     this.style(o, 'REJECTED!', 220);
     this.sfx('block', at);
-    this.camera.shake(0.12, 0.2);
-    this.o.input.rumble(0.6, 120);
-    this.particles.burst(at, 14, SPARK, 4, 0.5, 6);
+    this.particles.burst(at, 22, SPARK, 5, 0.6, 7);
+    this.impact(o, s, at, 1.2);
     if (o.isHuman || s.isHuman) this.defPlay(o, 'REJECTED!', `${o.name} blocks ${s.name}`);
   }
 
@@ -508,6 +576,8 @@ export class Game implements GameCtx {
         this.possessionChange(s.team);
         this.style(s, 'STEAL!', 150);
         this.sfx('steal', s.pos);
+        this.particles.burst(b.pos, 12, SPARK, 3, 0.4, 5);
+        this.impact(s, c, c.pos, 0.8);
         if (s.isHuman || c.isHuman) this.defPlay(s, 'STEAL!', `${s.name} picks ${c.name}'s pocket`);
       }
     }
@@ -521,6 +591,8 @@ export class Game implements GameCtx {
     const oopDunk = s.dunkName === 'ALLEY-OOP';
     this.ball.shot = { shooter: s, team: s.team, points: (oopDunk ? 3 : 2) + (funk ? 1 : 0), funk, dunk: true, t: 0, hoop, quality: 1, blockable: false };
     this.ball.funkGlow = funk ? 1 : 0;
+    if (s.isHuman) this.emit({ t: 'dunk', name: s.dunkName, air: s.airTime, bank: s.bankNow() });
+    this.payBank(s, this.ball.shot);
     this.ball.noPickup.set(s, 0.8);
     this.camera.shake(0.25, 0.3);
     this.hype = 1;
@@ -562,7 +634,8 @@ export class Game implements GameCtx {
           d.blockHit = true;
           this.style(d, 'STUFFED!', 250);
           this.sfx('block', s.pos);
-          this.camera.shake(0.2, 0.25);
+          this.particles.burst(s.pos, 26, SPARK, 6, 0.7, 7);
+          this.impact(d, s, s.pos, 1.5);
           if (d.isHuman || s.isHuman) this.defPlay(d, 'STUFFED!', `${d.name} denies ${s.name}`);
           return true;
         }
@@ -578,6 +651,21 @@ export class Game implements GameCtx {
     this.ball.release(v, this.ball.pos.clone());
     this.ball.noPickup.set(s, 0.7);
     s.shootT = -1;
+  }
+
+  /** Make a defensive play land: freeze frame, camera punch, a flash and a record-scratch stinger.
+   *  Full strength when the player is involved, a lighter touch for plays elsewhere on court. */
+  private impact(by: Skater, victim: Skater, at: THREE.Vector3, weight: number) {
+    const mine = by.isHuman || victim.isHuman;
+    this.hitStopT = Math.max(this.hitStopT, (mine ? 0.11 : 0.05) * weight);
+    this.camera.punch(mine ? 0.9 * weight : 0.35 * weight);
+    this.camera.shake(0.1 + 0.1 * weight, 0.25);
+    this.waves.fire(tmp.set(at.x, this.world.groundAt(at.x, at.z), at.z), by.team === 0 ? COLORS.teamA.main : COLORS.teamB.main, 2.5 + weight * 1.5, 0.35);
+    if (mine) {
+      this.o.overlay.doFlash('#ffffff', 0.18 * weight);
+      this.o.input.rumble(0.5 + 0.3 * weight, 140);
+      this.o.music?.stinger([{ s: weight > 1 ? 'scr2' : 'scr1', ch: 'fx' }], 0.9);
+    }
   }
 
   /** A block, stuff or steal the player was part of: a priority-2 banner in the defender's colours. */
@@ -596,11 +684,12 @@ export class Game implements GameCtx {
   private style(s: Skater, text: string, pts: number) { s.addTrick(this, text, pts); }
 
   styleEvent(s: Skater, text: string, points: number) {
-    if (s.isHuman) this.o.hud.trick(text, points);
+    if (s.isHuman) { this.o.hud.trick(text, points); this.emit({ t: 'trick', name: text }); }
   }
 
   comboBanked(s: Skater, points: number, names: string[]) {
     if (!s.isHuman) return;
+    this.emit({ t: 'combo', points, names });
     this.styleScore += points;
     this.o.hud.combo(names, points);
     if (points > 0) this.o.audio?.fx('ding', 0.4, 1 + Math.min(1, names.length * 0.12));
@@ -678,6 +767,7 @@ export class Game implements GameCtx {
       const onBeat = pad?.style === 'drum' && (beatPh < 0.2 || beatPh > 0.85);
       const vy = onBeat ? 16 : 12.8;
       if (!s.launch(this, vy, 6.5)) return;
+      if (s.isHuman) this.emit({ t: 'launch' });
       // pads by a hoop are tuned: if you're heading at the rim, the arc peaks right in front of it
       const hoop = at.x > 0 ? this.arena.hoops[1] : this.arena.hoops[0];
       tmp.set(hoop.rim.x + hoop.toCourt * 0.9 - s.pos.x, 0, hoop.rim.z - s.pos.z);
@@ -808,6 +898,8 @@ export class Game implements GameCtx {
     // Match flow (countdown, clocks, pauses) stays on real time so matches aren't longer.
     const dt = realDt * this.timeScale;
     if (this.replay.playing) { this.updateReplay(dt); return; }
+    // hit-stop: the whole court freezes for a beat on a big defensive play
+    if (this.hitStopT > 0) { this.hitStopT -= realDt; this.camera.update(0, this.human, this.world, 0, 0, false); return; }
     this.time += dt;
     this.stateT += realDt;
     const o = this.o;
@@ -873,6 +965,14 @@ export class Game implements GameCtx {
     it.passTarget = null;
     if (this.autopilot) it.jump = false;
     for (const s of this.skaters) s.guard = null;
+    // a teammate is flying at the rim while you hold the ball: tell the player to throw the lob
+    if (this.ball.owner === h && !h.shooting && this.time - this.lobCueT > 2.5) {
+      const rim = this.attackHoop(h.team).rim;
+      if (this.skaters.some((m) => m.team === h.team && m !== h && (m.state === 'air' || m.state === 'wall') && hDist(m.pos, rim) < 9 && m.pos.y > 0.6)) {
+        this.lobCueT = this.time;
+        o.hud.call('LOB IT! PASS!', 1);
+      }
+    }
     this.camera.target = null;
     if (f.down.track && !this.autopilot && this.state !== 'intro') this.trackBall(h, f);
 
@@ -906,6 +1006,10 @@ export class Game implements GameCtx {
     if (wasShot && !ball.shot) ball.funkGlow = 0;
     this.checkBlocks();
     this.checkPickup();
+    const has = ball.owner === h;
+    if (this.hadBall && !has && !ball.shot && !ball.pass) this.emit({ t: 'lost' });
+    this.hadBall = has;
+    if (this.state === 'play') this.challenge?.update(this, realDt);
     // dead ball: loose for too long (stuck on a deck, etc.) -> turnover to the other team
     if (o.mode === 'match' && this.state === 'play' && ball.free) {
       this.looseT += dt;
@@ -964,8 +1068,47 @@ export class Game implements GameCtx {
     // the carrier was just posed: put the ball in the hand where it is now, not where it was
     this.ball.snapToOwner(this.world);
     const h = this.human;
-    this.humanArrow.position.set(h.pos.x, h.model.root.position.y + 2.55 + Math.sin(this.time * 5) * 0.06, h.pos.z);
+    // the arrow grows with camera distance so it reads from the broadcast view too
+    const camD = cam.position.distanceTo(h.pos);
+    const as = clamp(camD / 7, 1, 2.8);
+    this.humanArrow.scale.setScalar(as);
+    this.humanArrow.position.set(h.pos.x, h.model.root.position.y + 2.45 + 0.2 * as + Math.sin(this.time * 5) * 0.06 * as, h.pos.z);
     this.humanArrow.rotation.y += dt * 3;
+    const hg = h.grounded ? h.model.root.position.y : this.world.groundAt(h.pos.x, h.pos.z);
+    this.humanRing.position.set(h.pos.x, hg + 0.05, h.pos.z);
+    this.humanRing.rotation.y = h.facing - Math.PI / 2; // the notch (geometry +x) points along facing
+    this.humanRing.scale.setScalar(clamp(camD / 10, 1, 1.6));
+    // loose ball: floor target plus a drop line, so you can read where it is and where it'll come down
+    const bl = this.ball;
+    const loose = !bl.owner && this.markersOn && this.state !== 'intro';
+    this.ballMark.visible = loose;
+    if (loose) {
+      const gy = this.world.groundAt(bl.pos.x, bl.pos.z);
+      const ht = Math.max(0, bl.pos.y - gy);
+      this.ballMark.position.set(bl.pos.x, gy + 0.06, bl.pos.z);
+      const ring = this.ballMark.children[0], line = this.ballMark.children[1];
+      ring.scale.setScalar(1 + Math.min(1.5, ht * 0.2) + Math.sin(this.time * 10) * 0.08);
+      line.visible = ht > 0.6;
+      line.scale.set(1, Math.max(0.01, ht - 0.2), 1);
+    }
+    // off-screen ball: an arrow on the screen edge pointing to it
+    if (bl.owner !== h && this.markersOn && this.state === 'play') {
+      tmp.copy(bl.pos).applyMatrix4(cam.matrixWorldInverse);
+      const behind = tmp.z > 0;
+      tmp.copy(bl.pos).project(cam);
+      let x = tmp.x, y = tmp.y;
+      if (behind) { x = -x; y = -y; }
+      const off = behind || Math.abs(x) > 0.92 || y > 0.7 || y < -0.88;
+      if (off) {
+        // keep clear of the scoreboard at the top
+        const m = Math.max(Math.abs(x) / 0.9, y > 0 ? y / 0.62 : -y / 0.82, 1e-3);
+        if (behind && m < 1) { x /= m; y /= m; } // behind the camera: always pin to the edge
+        else { x /= Math.max(1, m); y /= Math.max(1, m); }
+        const owner = bl.owner;
+        this.o.hud.ballPointer((x * 0.5 + 0.5) * innerWidth, (-y * 0.5 + 0.5) * innerHeight, Math.atan2(-y, x),
+          owner ? (owner.team === 0 ? COLORS.teamA.css : COLORS.teamB.css) : '#ffd400');
+      } else this.o.hud.ballPointer(0, 0, 0, null);
+    } else this.o.hud.ballPointer(0, 0, 0, null);
     for (const m of this.mateMarkers) {
       const s = m.userData.s as Skater;
       m.position.set(s.pos.x, s.pos.y + 2.45, s.pos.z);
@@ -990,6 +1133,7 @@ export class Game implements GameCtx {
     hud.setShotClock(this.o.mode === 'match' && this.possTeam >= 0 && this.ball.owner ? this.shotClock : null);
     hud.setPossession(this.ball.owner ? this.ball.owner.team : -1);
     hud.setMeters(h.boost, h.funk);
+    hud.setBank(this.ball.owner === h ? h.bankNow() : -1, bankBonus);
     if (h.turboT > 0) hud.power('TURBO', POWER_COLORS.TURBO, h.turboT / 7);
     else if (!this.powerFlashT || this.time - this.powerFlashT > 1.2) hud.power(null);
     if (h.shooting) {
@@ -1036,7 +1180,7 @@ export class Game implements GameCtx {
             hit.boost = Math.max(0, hit.boost - 0.25);
             this.style(hit, 'BODY CHECK!', 120);
             this.sfx('check', vic.pos);
-            this.camera.shake(0.15, 0.2);
+            this.impact(hit, vic, vic.pos, 0.7);
             if (hit.isHuman || vic.isHuman) this.o.hud.call(hit.isHuman ? 'BODY CHECK!' : `CHECKED BY ${hit.name}!`, 1);
           }
         }
@@ -1132,13 +1276,17 @@ export class Game implements GameCtx {
     let sub = '';
     if (shot && shot.hoop === hoop) {
       pts = shot.points;
+      const base = pts - (shot.style?.bonus ?? 0) - (shot.funk ? 1 : 0);
       if (shot.dunk) { label = shot.shooter.dunkName === 'ALLEY-OOP' ? 'ALLEY-OOP!' : shot.shooter.dunkName; sub = `${shot.shooter.name} • ${pts} PTS${shot.funk ? ' • FUNK' : ''}`; }
       else if (shot.funk) { label = 'FUNK SHOT!'; sub = `${shot.shooter.name} • ${pts} PTS`; }
-      else if (pts >= 3) { label = '3 POINTER!'; sub = shot.shooter.name; }
-      else { label = shot.quality >= 0.99 ? 'SWISH!' : 'BUCKET!'; sub = shot.shooter.name; }
+      else if (base >= 3) { label = '3 POINTER!'; sub = `${shot.shooter.name} • ${pts} PTS`; }
+      else { label = shot.quality >= 0.99 ? 'SWISH!' : 'BUCKET!'; sub = `${shot.shooter.name} • ${pts} PTS`; }
+      // style bank: the payout gets top billing
+      if (shot.style) { label = `${shot.style.n}-TRICK ${shot.dunk ? 'DUNK' : base >= 3 ? 'THREE' : 'BUCKET'}!`; sub += ` • STYLE +${shot.style.bonus}`; }
       if (shot.shooter) shot.shooter.addTrick(this, pts >= 3 ? 'FROM DOWNTOWN' : 'SCORE', pts * 80);
     }
     hoop.swish();
+    if (shot && shot.hoop === hoop && shot.shooter.isHuman) this.emit({ t: 'score', shot });
     this.arena.onScore?.(scorerTeam, hoop.rim);
     if (shot && !shot.dunk) {
       shot.shooter.model.animator.trigger('celebrate');

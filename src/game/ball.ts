@@ -18,6 +18,8 @@ export interface ShotInfo {
   hoop: Hoop;
   quality: number;
   blockable: boolean;
+  /** style bank paid into this shot: tricks and bonus points */
+  style?: { n: number; bonus: number };
 }
 
 export interface BallEvents {
@@ -82,6 +84,7 @@ export class Ball {
   get free() { return this.owner === null; }
 
   give(s: Skater) {
+    if (this.owner !== s) s.bank = 0;
     this.owner = s;
     this.lastOwner = s;
     this.lastTeam = s.team;

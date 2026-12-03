@@ -23,9 +23,10 @@ Runs in the browser on keyboard, gamepad or touch.
 - **3v3 skate basketball** against AI crews, with AI teammates who call for passes and lob alley-oops
 - **Six courts**, each a skatepark with its own gimmick: drones, a storm-drain geyser, on-beat taiko drums, a
   delivery truck, wind gusts, a delivery van
-- **Six crews**, each with its own look, stats and signature perk
+- **Six crews** of three, each with its own look, stats and signature perk. Pick which skater you play
 - **23 air tricks**, from grabs and spins to flips, corks and airflares. Each skater has their own style
 - **Road Trip**: a tour of every rival's home court, with a twist at each stop
+- **Challenges**: a 60-second Score Attack and a three-dunk Dunk Contest, plus star goals on every court in Free Skate
 - **Instant replays**, **photo mode** and a **jukebox** for the soundtrack
 - Plays on keyboard (four layouts), gamepad or touch, and adapts its graphics to the device
 
@@ -33,6 +34,10 @@ Runs in the browser on keyboard, gamepad or touch.
 
 Skate, grind and trick to build combos. Combos refill **BOOST** and charge **FUNK**. With a full FUNK meter,
 your next shot or dunk is a guaranteed **+1 Funk Shot**.
+
+**Style bank:** every trick you pull while holding the ball goes in the bank (shown above your meters). Score
+with 2 or more banked for **+1**, 4 or more for **+2**, 6 or more for **+3**: a "4-TRICK DUNK" off a rail and a
+kicker is worth 4 points. Bail and you drop the ball and the bank with it.
 
 - **Shoot:** hold, then release on the line. Near the rim it becomes a dunk, and rails and kickers launch air dunks.
 - **One button, two jobs:** what SHOOT and PASS do depends on who has the ball. With it, they shoot and pass.
@@ -45,7 +50,11 @@ your next shot or dunk is a guaranteed **+1 Funk Shot**.
   into the chase view.
 - **Air tricks:** press TRICK in the air. What comes out depends on how much air you have, what you're doing
   (vert, boosting, off a rail, holding the ball) and who you are. Land straight, or you bail and drop the ball.
-- **Alley-oops** score 3: pass to a teammate flying near the rim, or fly at the rim yourself and they'll lob it.
+- **Alley-oops** score 3: pass to a teammate flying near the rim (the game shouts LOB IT!), or fly at the rim
+  yourself and they'll lob it.
+- **Finding yourself:** you skate on a white ring with a notch that points where you're facing, under a marker
+  that grows with distance. A loose ball has a yellow target under it, and an arrow at the screen edge points to
+  the ball when it's out of view.
 
 ### Controls
 
@@ -79,11 +88,16 @@ Settings → Tips.
 
 ## Modes
 
-- **Quick Match**: choose your crew, the rival crew and the court. The setup screen shows both lineups, their perks
-  and stats, and a map of the rivals' trip to the court.
+- **Quick Match**: choose your crew, which of its three skaters you play, the rival crew and the court. The setup
+  screen shows both lineups, their perks, your skater's stats and signature trick, and a map of the rivals' trip to
+  the court.
 - **Road Trip**: five away games on each rival's home court, then a **Homecoming** final at home. Each stop has a
   twist: win by 5, a tougher home crowd, a two-minute game, and so on. Progress is saved in your browser.
-- **Free Skate**: the court to yourself.
+- **Free Skate**: the court to yourself, with eight goals per court to earn stars (land a flip, dunk off a launch
+  pad, cash in a style bank, ride the canal geyser, hit a taiko drum on the beat, and so on).
+- **Challenges**: **Score Attack** gives you 60 seconds, and every bucket scores its points x100, style bank
+  included. **Dunk Contest** gives you three dunks for three judges, who reward banked tricks, hang time, launch
+  pads and variety. Best scores are saved per court.
 - **Jukebox**: play any track from the soundtrack, with a live spectrum display.
 
 **Instant replays** follow highlight plays (alley-oops, Funk Shots, buzzer-beaters, big dunks), shot like a

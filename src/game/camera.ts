@@ -25,6 +25,9 @@ export class ChaseCamera {
   private shakeT = 0;
   private shakeAmp = 0;
   fovKick = 0;
+  /** impact zoom: a quick push-in that springs back */
+  private punchV = 0;
+  punch(amount: number) { this.punchV = Math.max(this.punchV, amount); }
   focus: THREE.Vector3 | null = null; // optional secondary point to frame (e.g. hoop during dunks)
   /** BALL button: swing round to look past the skater at this point (cleared each frame by the game) */
   target: THREE.Vector3 | null = null;
@@ -147,8 +150,9 @@ export class ChaseCamera {
       if (this.shakeT <= 0) this.shakeAmp = 0;
     }
     this.cam.lookAt(lookAt);
-    const fov = (62 + this.fovKick * 5) * (1 - w) + (BC_FOV + this.fovKick * 2) * w;
-    if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = damp(this.cam.fov, fov, 6, dt); this.cam.updateProjectionMatrix(); }
+    this.punchV = Math.max(0, this.punchV - dt * 4);
+    const fov = ((62 + this.fovKick * 5) * (1 - w) + (BC_FOV + this.fovKick * 2) * w) * (1 - 0.12 * this.punchV);
+    if (Math.abs(this.cam.fov - fov) > 0.05) { this.cam.fov = this.punchV > 0 ? fov : damp(this.cam.fov, fov, 6, dt); this.cam.updateProjectionMatrix(); }
   }
 
   private updateBroadcast(dt: number, s: Skater, hs: number, world: World) {

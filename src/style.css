@@ -85,6 +85,20 @@ table.ctrl td:first-child { color: var(--cya); }
 @keyframes bump { 0% { transform: scale(1.8) rotate(-8deg) } 100% { transform: none } }
 
 .meters { position: absolute; left: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 6px; }
+.ballptr { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+.ballptr i { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; transform: rotate(var(--a)); }
+.ballptr i::after { content: ''; position: absolute; right: -6px; top: 12px; border: 10px solid transparent; border-left: 16px solid var(--c); filter: drop-shadow(2px 2px 0 var(--ink)); }
+.ballptr b { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; border-radius: 50%; background: #ff8a2a; border: 3px solid var(--c); box-shadow: 2px 2px 0 var(--ink);
+  font-size: 0; animation: ptrPulse .8s ease-in-out infinite alternate; }
+@keyframes ptrPulse { to { transform: scale(1.15); } }
+.bank { order: -1; align-self: flex-start; margin-left: 40px; padding: 3px 10px; transform: skewX(-14deg); background: rgba(20,8,43,.75); border: 2px solid var(--cream);
+  font-family: var(--block); font-size: 12px; color: var(--cream); white-space: nowrap; }
+.bank b { font-weight: normal; color: #c6ff00; }
+.bank i { font-style: normal; color: #ffd400; }
+.bank u { text-decoration: none; opacity: .65; font-size: 10px; margin-left: 8px; }
+.bank.paid { border-color: #ffd400; box-shadow: 0 0 12px rgba(255,212,0,.6); }
+.bank.bump { animation: bankBump .3s ease-out; }
+@keyframes bankBump { 0% { transform: skewX(-14deg) scale(1.25); } 100% { transform: skewX(-14deg) scale(1); } }
 .meter { display: flex; align-items: center; gap: 8px; transform: skewX(-14deg); }
 .mlabel { font-family: var(--block); font-size: 13px; width: 110px; text-align: right; text-shadow: 2px 2px 0 var(--ink); }
 .mtrack { width: min(220px, 36vw); height: 14px; border: 3px solid var(--ink); background: rgba(20,8,43,.65); overflow: hidden; }
@@ -205,6 +219,12 @@ table.ctrl td:first-child { color: var(--cya); }
 .crew .cs { opacity: .85; }
 .crew .cr { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px; }
 .crew .cr b { font-family: var(--block); font-weight: normal; color: var(--c); }
+.crew .cr.pick span { opacity: .55; }
+.crew .cr.pick span.me { opacity: 1; }
+.crew .cr.pick span.me b::before { content: '▶ '; }
+.crew .cyou { margin-top: 2px; font-size: 11.5px; }
+.crew .cyou b { font-family: var(--block); font-weight: normal; color: var(--cream); margin-right: 4px; }
+.crew .cyou i { font-style: normal; color: var(--c); font-family: var(--block); }
 .crew .ch { font-family: var(--mono); font-size: 9.5px; letter-spacing: 1px; opacity: .6; margin-top: 3px; }
 @media (max-width: 760px) {
   .menu.crewsel .mpanel { grid-template-columns: 1fr; }
@@ -402,3 +422,29 @@ table.ctrl td:first-child { color: var(--cya); }
 .thelp ul { margin: 0; padding-left: 18px; font-family: sans-serif; font-size: 13px; line-height: 1.45; }
 .thelp li b { font-family: var(--block); font-weight: normal; color: var(--yel); }
 @media (max-width: 600px) { .thelp { flex-direction: column; } }
+
+/* ---- solo challenges: goals list, Score Attack and Dunk Contest panels ---- */
+.chal { position: absolute; top: 16px; padding: 8px 14px; background: rgba(20,8,43,.8); border: 2px solid var(--cream); font-family: var(--block); color: var(--cream);
+  transform: skewX(-8deg); box-shadow: 4px 4px 0 var(--ink); }
+.chal .ch b { font-weight: normal; letter-spacing: 1px; color: #c6ff00; }
+.chal .ch i { font-style: normal; color: #ffd400; margin-left: 6px; letter-spacing: 2px; }
+.chal.goals { left: 18px; max-width: 300px; font-size: 13px; }
+.chal.goals ul { margin: 6px 0 0; padding: 0; list-style: none; font-family: sans-serif; font-size: 12px; line-height: 1.6; }
+.chal.goals li::before { content: '☆ '; color: #ffd400; }
+.chal.goals li.ok { opacity: .55; text-decoration: line-through; }
+.chal.goals li.ok::before { content: '★ '; }
+.chal.goals li.new { opacity: 1; color: #c6ff00; text-decoration: none; animation: bump .45s cubic-bezier(.2,2,.4,1); }
+.chal.attack, .chal.dunk { left: 50%; transform: translateX(-50%) skewX(-8deg); text-align: center; min-width: 220px; }
+.chal.dunk .ch b { color: #ff2e88; }
+.chal .big { display: flex; justify-content: center; align-items: baseline; gap: 18px; font-size: 34px; line-height: 1.1; }
+.chal .big span { color: var(--cream); }
+.chal .big span.low { color: #ff4d2e; }
+.chal .big em { font-style: normal; color: #ffd400; }
+.chal .sub { font-family: var(--mono); font-size: 10px; letter-spacing: 1px; opacity: .8; }
+.chal .sub u { text-decoration: none; color: #ff2e88; margin-right: 6px; }
+@media (max-width: 900px) and (max-height: 520px), (max-width: 600px) {
+  .chal { top: 8px; padding: 4px 10px; }
+  .chal.goals { left: 50%; transform: translateX(-50%) skewX(-8deg); max-width: 60vw; font-size: 11px; }
+  .chal.goals ul { font-size: 10.5px; line-height: 1.4; }
+  .chal .big { font-size: 24px; }
+}

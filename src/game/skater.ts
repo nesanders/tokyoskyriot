@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PHYS, HOOP, STYLE } from '../config';
+import { PHYS, HOOP, STYLE, BANK } from '../config';
 import { clamp, closestT, damp, dampAngle, hDist, hLen, wrapAngle } from '../core/math';
 import { Rail, QuarterPipe, WallPanel, Box } from '../world/collision';
 import { CharacterModel, Look } from './character';
@@ -53,6 +53,8 @@ export class Skater {
   // meters
   boost = 0.5;
   funk = 0;
+  /** style bank: tricks pulled since this skater got the ball (paid out as bonus points on a bucket) */
+  bank = 0;
 
   // timers
   airTime = 0;
@@ -960,6 +962,7 @@ export class Skater {
     if (!c.active) { c.active = true; c.names = []; c.points = 0; }
     c.timer = 0;
     c.names.push(name);
+    if (this.hasBall(ctx) && !BANK.skip.has(name)) this.bank += name.split(' + ').length;
     c.points += pts * this.def.stats.tricks * (this.perk === 'kitsune' ? 1.3 : 1);
     ctx.styleEvent(this, name, Math.round(pts));
   }
@@ -970,6 +973,9 @@ export class Skater {
     c.timer = 0;
     c.points += pts * this.def.stats.tricks;
   }
+
+  /** tricks in the style bank right now, counting the ones still in the air or on the rail */
+  bankNow() { return this.bank + this.airTricks.length + (this.state === 'grind' || this.state === 'wall' ? 1 : 0); }
 
   bankCombo(ctx: GameCtx) {
     const c = this.combo;
