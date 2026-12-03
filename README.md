@@ -90,7 +90,8 @@ Settings → Tips.
 broadcast and slowed through the finish. Press any button to skip them, or turn them off in Settings.
 
 **Photo mode** (pause menu) gives you a free camera over the frozen match. Scrub back a few seconds to catch the
-moment, add a filter (Manga, Film, Vivid, Neon Night) and save a PNG.
+moment, add a filter (Manga, Film, Vivid, Neon Night) and save a PNG. On a phone it has its own buttons (snap, filter, zoom,
+up / down, scrub) and saves through the share sheet.
 
 | | |
 |---|---|

@@ -121,6 +121,8 @@ const input = new Input(renderer.domElement);
 input.layout = LAYOUTS[settings.keys] ?? LAYOUTS[0];
 input.invertY = settings.invertY;
 const touch = new TouchControls(app, input);
+touch.onSnap = () => { if (photo.on) snapPhoto(); };
+touch.onMarkers = () => { if (photo.on && game) { photo.markers = !photo.markers; game.setMarkersVisible(photo.markers); } };
 
 const scene = new THREE.Scene();
 let arena: Arena;
@@ -670,11 +672,11 @@ const photoHelp = () => {
   const keys = d === 'gamepad'
     ? 'L-stick move · R-stick look · A / RT up · LT down · Y / LB zoom · X snap · B filter · Start back'
     : d === 'touch'
-      ? 'drag to look · stick to move · JUMP/BOOST up/down · STEAL/TRICK zoom · SHOOT snap · PASS filter · II back'
+      ? 'left thumb moves · drag open space to look · ✕ back'
       : (() => {
         const L = input.layout, k = (a: Parameters<typeof keysFor>[1]) => keysFor(L, a).join('/');
         const look = L.mouse ? 'mouse look (click)' : `${k('camLeft')} / ${k('camRight')} or mouse look`;
-        return `${k('move')} move · ${look} · ${k('jump')} / ${k('boost')} up / down · ${k('track')} / ${k('trick')} or wheel zoom · , / . scrub · ${k('shoot')}${L.mouse ? ' or click' : ''} SNAP · ${k('pass')} filter · H markers · ${k('camReset')} reset · ESC back`;
+        return `${k('move')} move · ${look} · ${k('jump')} / ${k('boost')} up / down · ${k('track')} / ${k('trick')} or wheel zoom · , / . scrub · ${k('shoot')}${L.mouse ? ' or click' : ''} SNAP · ${k('pass')} filter · M markers · ${k('camReset')} reset · ESC back`;
       })();
   const tl = photo.scrub && game
     ? `<span class="ptl"><i>${d === 'keyboard' ? ',' : ''}</i><em><u style="left:${(100 * (game.replay.t - game.replay.t0) / Math.max(0.01, game.replay.t1 - game.replay.t0)).toFixed(1)}%"></u></em><i>${d === 'keyboard' ? '.' : ''}</i>${(game.replay.t - game.replay.t1).toFixed(1)}s</span>`
@@ -698,8 +700,12 @@ function enterPhoto() {
   photo.postWas = post.enabled;
   post.enabled = true; // filters live in the post pass; the match is frozen, so full effects are affordable
   hud.show(false);
-  touch.show(false);
   photo.scrub = game.replay.beginScrub();
+  // touch gets its own camera buttons (stick, drag-to-look, SNAP, zoom, up/down, scrub, exit)
+  const onTouch = input.lastDevice === 'touch';
+  touch.show(onTouch);
+  if (onTouch) touch.setPhoto(true, photo.scrub);
+  photoBar.classList.toggle('ontouch', onTouch);
   photoBar.classList.remove('hidden');
   photoHelp();
   audio?.muffle(0.5);
@@ -708,6 +714,7 @@ function enterPhoto() {
 function exitPhoto() {
   if (!game) return;
   photo.on = false;
+  touch.setPhoto(false);
   game.replay.endScrub();
   post.filter = 0;
   post.enabled = photo.postWas;
@@ -724,11 +731,24 @@ function exitPhoto() {
 function snapPhoto() {
   if (!game) return;
   post.render(scene, game.camera.cam, performance.now() / 1000);
-  const url = renderer.domElement.toDataURL('image/png');
-  const a = document.createElement('a');
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
-  a.href = url; a.download = `tokyo-sky-riot-${stamp}.png`;
-  document.body.appendChild(a); a.click(); a.remove();
+  const name = `tokyo-sky-riot-${stamp}.png`;
+  const download = () => {
+    const a = document.createElement('a');
+    a.href = renderer.domElement.toDataURL('image/png'); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  // phones: the share sheet has "Save Image" (a download link on iOS just opens a new tab).
+  // Sharing needs the tap's user activation, so this runs inside the SNAP button's touchend.
+  let shared = false;
+  if (input.lastDevice === 'touch' && navigator.canShare) {
+    const bin = atob(renderer.domElement.toDataURL('image/png').split(',')[1]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const file = new File([bytes], name, { type: 'image/png' });
+    if (navigator.canShare({ files: [file] })) { shared = true; navigator.share({ files: [file] }).catch(() => { /* cancelled */ }); }
+  }
+  if (!shared) download();
   overlay.doFlash('#ffffff', 0.35);
   audio?.fx('tick', 0.6, 0.8);
   photoBar.classList.remove('snap'); void photoBar.offsetWidth; photoBar.classList.add('snap');
@@ -746,19 +766,19 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('keydown', (e) => {
   if (photo.on) photoKeys.add(e.code);
   if (!photo.on || e.repeat) return;
-  if (e.code === 'KeyH') { photo.markers = !photo.markers; game?.setMarkersVisible(photo.markers); }
+  if (e.code === 'KeyM') { photo.markers = !photo.markers; game?.setMarkersVisible(photo.markers); }
 });
 
 function updatePhoto(dt: number, f: typeof input.frame) {
   if (!game) return;
   const cam = game.camera.cam, W = game.world, h = game.human.pos;
   if (f.pressed.pause) { exitPhoto(); return; }
-  if (f.pressed.shoot) snapPhoto();
+  if (f.pressed.shoot && !touch.photoOn) snapPhoto(); // touch snaps from the button itself (see touch.onSnap)
   if (f.pressed.pass) { post.filter = (post.filter + 1) % FILTERS.length; photoHelp(); }
   if (f.pressed.camReset) { photo.pos.copy(photo.start); photo.yaw = photo.startYaw; photo.pitch = photo.startPitch; photo.fov = photo.saved.fov; }
   // replay timeline: , / . scrub back and forward through the last few seconds
   if (photo.scrub) {
-    const dir = (photoKeys.has('Period') ? 1 : 0) - (photoKeys.has('Comma') ? 1 : 0);
+    const dir = (photoKeys.has('Period') ? 1 : 0) - (photoKeys.has('Comma') ? 1 : 0) + touch.photoScrub;
     if (dir) { game.replay.seek(game.replay.t + dir * dt * 1.2); photoHelp(); }
   }
   // look
