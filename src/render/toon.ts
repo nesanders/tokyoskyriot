@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COLORS } from '../config';
 import { keepAlive } from './dispose';
 
@@ -155,7 +154,12 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
           #include <opaque_fragment>`,
         );
     };
-    m.customProgramCacheKey = () => `toon|rim${rim}|d${detail ? 1 : 0}|v${volume ? 1 : 0}`;
+    // (the rim's strength is a uniform: the same program does them all)
+    m.customProgramCacheKey = () => `toon|d${detail ? 1 : 0}|v${volume ? 1 : 0}`;
+  }
+  // nothing but its colour sets it apart: whatever wears it can be merged with others, coloured by vertex
+  if (key && !opts.vertexColors && opts.emissive === undefined) {
+    m.userData.painted = () => toon(0xffffff, { ...opts, bands: opts.bands ?? 2, detail, volume, vertexColors: true });
   }
   if (key) matCache.set(key, keepAlive(m));
   return m;
@@ -230,23 +234,28 @@ export function nearFadeTree(root: THREE.Object3D) {
 
 const outlineMats = new Map<string, THREE.ShaderMaterial>();
 
+/** `thickness` 0: each vertex says how thick (`thick`). Works on skinned meshes too (rig.ts) */
 export function outlineMaterial(thickness = 0.022, color: THREE.ColorRepresentation = COLORS.ink, fade = true): THREE.ShaderMaterial {
-  const key = `${thickness}|${color}|${fade ? 1 : 0}`;
+  const key = `${thickness}|${color}|${fade ? 1 : 0}`, own = thickness === 0;
   let m = outlineMats.get(key);
   if (m) return m;
   m = new THREE.ShaderMaterial({
     uniforms: { uThick: { value: thickness }, uColor: { value: new THREE.Color(color) }, ...SEE_THROUGH },
     vertexShader: /* glsl */ `
-      uniform float uThick;
+      ${own ? 'attribute float thick;' : 'uniform float uThick;'}
       varying vec3 vNearPos;
       #include <common>
       #include <skinning_pars_vertex>
       void main() {
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vec3 transformed = position, objectNormal = normal;
+        #include <skinbase_vertex>
+        #include <skinnormal_vertex>
+        #include <skinning_vertex>
+        vec4 mv = modelViewMatrix * vec4(transformed, 1.0);
         vNearPos = mv.xyz;
-        vec3 n = normalize(normalMatrix * normal);
+        vec3 n = normalize(normalMatrix * objectNormal);
         // grow slightly with distance so far characters still read as inked
-        float k = uThick * (1.0 + clamp(-mv.z * 0.035, 0.0, 2.5));
+        float k = ${own ? 'thick' : 'uThick'} * (1.0 + clamp(-mv.z * 0.035, 0.0, 2.5));
         mv.xyz += n * k;
         gl_Position = projectionMatrix * mv;
       }`,
@@ -266,14 +275,35 @@ export function outlineMaterial(thickness = 0.022, color: THREE.ColorRepresentat
 
 const hullCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
 
+/** the same triangles with every corner within a tenth of a millimetre of another made one with it
+ * (a hash of rounded positions: much quicker than mergeVertices, which keys every attribute by string) */
+function weldPoints(src: THREE.BufferGeometry): THREE.BufferGeometry {
+  const P = src.getAttribute('position'), ix = src.index, n = P.count, m = ix ? ix.count : n;
+  let size = 16; while (size < n * 2) size *= 2;
+  const slot = new Int32Array(size).fill(-1), at = new Int32Array(n), k = new Int32Array(n * 3), out = new Float32Array(n * 3);
+  let c = 0;
+  for (let i = 0; i < n; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), a = Math.round(x * 1e4), b = Math.round(y * 1e4), d = Math.round(z * 1e4);
+    let h = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(d, 83492791)) >>> 0;
+    h = (h ^ (h >>> 15)) & (size - 1);
+    let q = slot[h];
+    while (q >= 0 && (k[q * 3] !== a || k[q * 3 + 1] !== b || k[q * 3 + 2] !== d)) { h = (h + 1) & (size - 1); q = slot[h]; }
+    if (q < 0) { q = slot[h] = c++; k[q * 3] = a; k[q * 3 + 1] = b; k[q * 3 + 2] = d; out[q * 3] = x; out[q * 3 + 1] = y; out[q * 3 + 2] = z; }
+    at[i] = q;
+  }
+  const idx = c < 65536 ? new Uint16Array(m) : new Uint32Array(m);
+  for (let i = 0; i < m; i++) idx[i] = at[ix ? ix.getX(i) : i];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(out.slice(0, c * 3), 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return g;
+}
+
 /** Geometry with welded vertices + smooth normals so the hull has no cracks at hard edges. */
 export function hullGeometry(src: THREE.BufferGeometry): THREE.BufferGeometry {
   const cached = hullCache.get(src);
   if (cached) return cached;
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', src.getAttribute('position').clone());
-  if (src.index) g.setIndex(src.index.clone());
-  const merged = mergeVertices(g, 1e-4);
+  const merged = weldPoints(src);
   merged.computeVertexNormals();
   hullCache.set(src, merged);
   return merged;

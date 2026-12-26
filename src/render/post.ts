@@ -11,7 +11,33 @@ const FS_VERT = /* glsl */ `
   varying vec2 vUv;
   void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
-export interface PostSettings { msaa: number; bloom: boolean; edges: boolean; fxaa?: boolean; }
+/**
+ * `lite` (phones): 8-bit targets instead of half float, half the memory traffic per pass; the
+ * scene target stores sRGB so the darks don't band. Bloom then only catches what reaches white.
+ */
+export interface PostSettings { msaa: number; bloom: boolean; edges: boolean; fxaa?: boolean; lite?: boolean }
+
+/**
+ * three.js's FXAA looks at all eight neighbours of every pixel and then, from only four of them,
+ * finds that most pixels are nowhere near an edge. Decide first, and read the neighbours as the
+ * plain texels they are rather than through the filter; the picture comes out the same.
+ */
+function quickFxaa(src: string) {
+  const corners = src.match(/l\.ne = [^;]+;\s*l\.nw = [^;]+;\s*l\.se = [^;]+;\s*l\.sw = [^;]+;/)?.[0];
+  const parts: [string | RegExp, string][] = [
+    [corners ?? 'missing', ''],
+    [/l\.contrast = l\.highest - l\.lowest;/, `l.contrast = l.highest - l.lowest;
+      if (l.contrast < max(_ContrastThreshold, _RelativeThreshold * l.highest)) return l;
+      ${corners}`],
+    [/uv \+= texSize \* vec2\(\s*uOffset, vOffset\s*\);\s*return SampleLuminance\(\s*tex2D, uv\s*\);/,
+      'return dot(texelFetch(tex2D, clamp(ivec2(gl_FragCoord.xy) + ivec2(uOffset, vOffset), ivec2(0), textureSize(tex2D, 0) - 1), 0).rgb, vec3(0.3, 0.59, 0.11));'],
+    [/l\.m = SampleLuminance\(\s*tex2D, uv\s*\);/, 'l.m = SampleLuminance(tex2D, texSize, uv, 0.0, 0.0);'],
+    [/return Sample\(\s*tex2D, uv\s*\);/, 'return texelFetch(tex2D, ivec2(gl_FragCoord.xy), 0);'],
+  ];
+  // (if a new three.js words it differently, use theirs as it is)
+  if (!parts.every(([a]) => (typeof a === 'string' ? src.includes(a) : a.test(src)))) { console.warn('FXAA: shader changed, not sped up'); return src; }
+  return parts.reduce((s, [a, b]) => s.replace(a, () => b), src);
+}
 
 export class Post {
   private target: THREE.WebGLRenderTarget;
@@ -34,15 +60,16 @@ export class Post {
 
   constructor(private renderer: THREE.WebGLRenderer) {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.target = this.makeTarget(size.x, size.y, 0);
-    this.bloomA = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
-    this.bloomB = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
-    this.ldr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }); // linear values: half float avoids banding
+    this.target = this.makeTarget(size.x, size.y, 0, false);
+    // (the half-size passes never test depth: no depth buffers for them)
+    this.bloomA = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.bloomB = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.ldr = this.makeLdr();
     this.fxaaMat = new THREE.ShaderMaterial({
       uniforms: THREE.UniformsUtils.clone(FXAAShader.uniforms),
       vertexShader: FXAAShader.vertexShader,
       // the composite writes linear values into the LDR target; encode to the screen's colour space here
-      fragmentShader: FXAAShader.fragmentShader.replace(/gl_FragColor = ApplyFXAA\( tDiffuse, resolution.xy, vUv \);/, 'gl_FragColor = ApplyFXAA( tDiffuse, resolution.xy, vUv );\n#include <colorspace_fragment>'),
+      fragmentShader: quickFxaa(FXAAShader.fragmentShader).replace(/gl_FragColor = ApplyFXAA\( tDiffuse, resolution.xy, vUv \);/, 'gl_FragColor = ApplyFXAA( tDiffuse, resolution.xy, vUv );\n#include <colorspace_fragment>'),
       depthTest: false, depthWrite: false,
     });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
@@ -60,6 +87,8 @@ export class Post {
           vec3 c = texture2D(tDiffuse, vUv + uTexel * vec2(-1.0, -1.0)).rgb + texture2D(tDiffuse, vUv + uTexel * vec2(1.0, -1.0)).rgb
                  + texture2D(tDiffuse, vUv + uTexel * vec2(-1.0, 1.0)).rgb + texture2D(tDiffuse, vUv + uTexel * vec2(1.0, 1.0)).rgb;
           c *= 0.25;
+          // one bad pixel would be blurred into a black square
+          if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
           float l = max(c.r, max(c.g, c.b));
           float k = smoothstep(uThreshold, uThreshold + 0.3, l);
           gl_FragColor = vec4(c * k, 1.0);
@@ -118,7 +147,8 @@ export class Post {
           }
           // --- grade: punchy saturation, gentle S-curve, magenta-tinted shadows, warm highlights
           col = sat(col, 1.12 + uHype * 0.25);
-          col = mix(col, col * col * (3.0 - 2.0 * col), 0.35); // gentle S-curve contrast
+          vec3 cu = min(col, 1.0);
+          col = mix(col, cu * cu * (3.0 - 2.0 * cu), 0.35); // gentle S-curve contrast (which turns over past 1)
           float l = dot(col, vec3(0.299, 0.587, 0.114));
           col += vec3(0.025, -0.01, 0.045) * (1.0 - smoothstep(0.0, 0.3, l));
           col += vec3(0.02, 0.01, -0.015) * smoothstep(0.6, 1.0, l);
@@ -154,21 +184,33 @@ export class Post {
     });
   }
 
-  private makeTarget(w: number, h: number, samples: number) {
+  /** the finished picture before FXAA: sRGB bytes, exactly what the screen will hold, at half the memory traffic of half floats */
+  private makeLdr() {
+    const t = new THREE.WebGLRenderTarget(1, 1, { type: THREE.UnsignedByteType, depthBuffer: false });
+    t.texture.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  private makeTarget(w: number, h: number, samples: number, lite: boolean) {
     const depth = new THREE.DepthTexture(w, h);
     depth.type = THREE.UnsignedIntType;
-    const t = new THREE.WebGLRenderTarget(w, h, { samples, depthTexture: depth, type: THREE.HalfFloatType });
-    t.texture.colorSpace = THREE.LinearSRGBColorSpace;
+    const t = new THREE.WebGLRenderTarget(w, h, { samples, depthTexture: depth, type: lite ? THREE.UnsignedByteType : THREE.HalfFloatType });
+    t.texture.colorSpace = lite ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace;
     return t;
   }
 
   configure(s: PostSettings) {
-    const changed = s.msaa !== this.settings.msaa;
+    const was = this.settings;
     this.settings = { ...s };
-    if (changed) {
+    if (s.msaa !== was.msaa || !!s.lite !== !!was.lite) {
       const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
       this.target.dispose();
-      this.target = this.makeTarget(size.x, size.y, s.msaa);
+      this.target = this.makeTarget(size.x, size.y, s.msaa, !!s.lite);
+      for (const k of ['bloomA', 'bloomB'] as const) {
+        this[k].dispose();
+        this[k] = new THREE.WebGLRenderTarget(1, 1, { type: s.lite ? THREE.UnsignedByteType : THREE.HalfFloatType, depthBuffer: false });
+      }
+      this.setSize();
     }
   }
 
@@ -179,6 +221,27 @@ export class Post {
     const bw = Math.max(1, Math.floor(size.x / 4)), bh = Math.max(1, Math.floor(size.y / 4));
     this.bloomA.setSize(bw, bh);
     this.bloomB.setSize(bw, bh);
+  }
+
+  /**
+   * Make the scene's shader programs ahead of the first frame, for the target it is drawn into.
+   * (Programs made for the screen encode their colours differently: they're other programs, and
+   * the right ones would all compile in the first frame.)
+   */
+  compile(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+    const r = this.renderer, prev = r.getRenderTarget();
+    r.setRenderTarget(this.enabled ? this.target : null);
+    r.compile(scene, camera);
+    if (this.enabled) {
+      // the picture effects' own shaders, each for the target it draws into
+      const was = this.quad.material, fxaa = this.settings.fxaa ?? true;
+      const own: [THREE.Material, THREE.WebGLRenderTarget | null][] = [[this.compMat, fxaa ? this.ldr : null]];
+      if (this.settings.bloom) own.push([this.brightMat, this.bloomA], [this.blurMat, this.bloomB]);
+      if (fxaa) own.push([this.fxaaMat, null]);
+      for (const [m, to] of own) { this.quad.material = m; r.setRenderTarget(to); r.compile(this.scene, this.camera); }
+      this.quad.material = was;
+    }
+    r.setRenderTarget(prev);
   }
 
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, t: number) {

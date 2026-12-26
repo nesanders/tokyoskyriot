@@ -22,6 +22,8 @@ import { Menu, MenuScreen } from './ui/menu';
 import { TouchControls } from './ui/touch';
 import { Overlay } from './render/fx';
 import { Post } from './render/post';
+import { DynRes } from './render/dynres';
+import { nearestFirst } from './render/view';
 import { beatClock } from './game/anim';
 import { AudioEngine } from './audio/engine';
 import { Sequencer } from './audio/sequencer';
@@ -100,6 +102,9 @@ renderer.domElement.addEventListener('webglcontextlost', (e) => {
   fatal('The graphics driver reset (this can happen when a phone runs low on memory, or after sleep). Reload to keep playing.');
 });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+// (reading each shader's log back makes the page wait for the GPU to finish compiling it)
+renderer.debug.checkShaderErrors = import.meta.env.DEV;
+renderer.setOpaqueSort(nearestFirst);
 renderer.setSize(innerWidth, innerHeight);
 app.appendChild(renderer.domElement);
 renderer.domElement.className = 'gl';
@@ -162,7 +167,7 @@ async function init() {
   }
   progress(1, '');
   // warm up shaders
-  renderer.compile(scene, menuCam);
+  post.compile(scene, menuCam);
   boot.classList.add('ready');
   bootMsg.innerHTML = input.lastDevice === 'touch' ? 'TAP TO START' : 'PRESS ANY KEY';
   const start = (e?: Event) => {
@@ -204,7 +209,7 @@ function setArena(id: string) {
   scene.add(arena.group);
   scene.fog = new THREE.Fog(arena.fog.color, arena.fog.near, arena.fog.far);
   applyQuality();
-  renderer.compile(scene, menuCam);
+  post.compile(scene, menuCam);
 }
 
 
@@ -944,6 +949,8 @@ function startGame(mode: Mode, opts?: StartOpts, solo?: Solo) {
     onEnd: (s) => results(s),
   });
   applyQuality();
+  post.compile(scene, game.camera.cam); // the skaters' and effects' shaders, before the first frame wants them
+  dyn.hold(2);
   hud.show(true, mode === 'match');
   touch.show(input.lastDevice === 'touch');
   coach.start();
@@ -959,18 +966,19 @@ renderer.domElement.addEventListener('click', () => { if (game && (photo.on || (
 // ---------------------------------------------------------------------------
 // quality / dynamic resolution
 // ---------------------------------------------------------------------------
-let dynScale = 0.85;
 /** AUTO steps down through these tiers when resolution scaling alone can't hold the frame rate */
 let autoTier = 0; // 0 = full effects, 1 = no bloom, 2 = no post + low detail
 const basePR = Math.min(devicePixelRatio || 1, 1.5);
+/** AUTO trades pixels for smoothness, between half and all of the base ratio */
+const dyn = new DynRes(basePR * 0.5, basePR, basePR * 0.85);
+const coarse = matchMedia('(pointer: coarse)').matches;
 function applyQuality() {
   const q = settings.quality;
-  const s = q === 0 ? dynScale : q === 1 ? 0.6 : q === 2 ? 0.8 : 1;
-  renderer.setPixelRatio(basePR * s);
+  renderer.setPixelRatio(q === 0 ? dyn.pr : basePR * (q === 1 ? 0.6 : q === 2 ? 0.8 : 1));
   // LOW: straight render, low detail. MEDIUM/AUTO: bloom + ink edges + grade. HIGH: adds 4x MSAA.
   const low = q === 1 || (q === 0 && autoTier >= 2);
   post.enabled = !low;
-  post.configure({ msaa: q === 3 ? 4 : 0, bloom: !(q === 0 && autoTier >= 1), edges: true });
+  post.configure({ msaa: q === 3 ? 4 : 0, bloom: !(q === 0 && autoTier >= 1), edges: true, lite: coarse && q === 0 });
   post.setSize();
   arena?.setDetail(!low);
   if (game) game.trailsEnabled = !low;
@@ -1003,7 +1011,8 @@ function frame(now: number) {
 }
 
 function step(now: number) {
-  let dt = (now - last) / 1000;
+  const raw = (now - last) / 1000;
+  let dt = raw;
   last = now;
   if (dt > 0.1) dt = 0.1;
   frameAvg = frameAvg * 0.95 + dt * 1000 * 0.05;
@@ -1066,13 +1075,14 @@ function step(now: number) {
 
   if (!game || game.paused) input.consumeEdges();
 
-  // dynamic resolution (AUTO): keep integrated GPUs near 60fps
-  qualityT += dt;
-  if (settings.quality === 0 && qualityT > 1.5) {
-    qualityT = 0;
-    if (frameAvg > 21 && dynScale > 0.5) { dynScale = Math.max(0.5, dynScale - 0.1); applyQuality(); }
-    else if (frameAvg > 24 && autoTier < 2) { autoTier++; applyQuality(); }
-    else if (frameAvg < 15 && dynScale < 1) { dynScale = Math.min(1, dynScale + 0.05); applyQuality(); }
+  // dynamic resolution (AUTO); when pixels alone can't hold the rate, drop effects
+  if (settings.quality === 0) {
+    if (dyn.update(raw)) { renderer.setPixelRatio(dyn.pr); post.setSize(); }
+    qualityT += dt;
+    if (qualityT > 1.5) {
+      qualityT = 0;
+      if (frameAvg > 24 && autoTier < 2 && dyn.spent) { autoTier++; applyQuality(); dyn.hold(1); }
+    }
   }
 }
 requestAnimationFrame(frame);
