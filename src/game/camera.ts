@@ -53,11 +53,14 @@ export class ChaseCamera {
 
   shake(amp: number, t = 0.3) { this.shakeAmp = Math.max(this.shakeAmp, amp); this.shakeT = Math.max(this.shakeT, t); }
 
+  /** cut to behind the skater (they were just moved): no flight across the court to catch up */
   snapBehind(s: Skater) {
     this.yaw = s.facing;
     this.manualT = 99;
     this.bcSnap = true;
+    this.snap = true;
   }
+  private snap = true;
 
   /** how far the view is into broadcast (0..1) */
   get broadcastWeight() { return this.bcW; }
@@ -98,7 +101,7 @@ export class ChaseCamera {
     const ahead = 1.2;
     const tx = s.pos.x + Math.sin(this.yaw) * ahead, tz = s.pos.z + Math.cos(this.yaw) * ahead;
     this.look.set(damp(this.look.x, tx, 14, dt), damp(this.look.y, lookY, s.airborne ? 4 : 10, dt), damp(this.look.z, tz, 14, dt));
-    if (!isFinite(this.look.x)) this.look.set(tx, lookY, tz);
+    if (this.snap || !isFinite(this.look.x)) this.look.set(tx, lookY, tz);
 
     const dist = this.dist + clamp(hs - 8, 0, 10) * 0.07;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
@@ -125,7 +128,7 @@ export class ChaseCamera {
     px = clamp(px, world.minX + EDGE, world.maxX - EDGE);
     pz = clamp(pz, world.minZ + EDGE, world.maxZ - EDGE);
     py = Math.max(py, world.groundAt(px, pz) + 0.5);
-    if (this.pos.lengthSq() === 0) this.pos.set(px, py, pz);
+    if (this.snap) { this.snap = false; this.pos.set(px, py, pz); }
     this.pos.set(damp(this.pos.x, px, 18, dt), damp(this.pos.y, py, 10, dt), damp(this.pos.z, pz, 18, dt));
     this.chasePos.copy(this.pos);
 

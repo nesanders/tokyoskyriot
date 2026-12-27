@@ -48,7 +48,7 @@ interface GoalState { padT: number; time: number }
 const COMMON: Goal[] = [
   { id: 'combo3', text: 'Land a 3-trick combo', test: (e) => e.t === 'combo' && e.names.length >= 3 },
   { id: 'combo1500', text: 'Bank a 1,500-point combo', test: (e) => e.t === 'combo' && e.points >= 1500 },
-  { id: 'grind', text: 'Pull a long grind', test: (e) => e.t === 'trick' && e.name === 'LONG GRIND' },
+  { id: 'grind', text: 'Pull a long grind', test: (e) => e.t === 'trick' && /^LONG .*GRIND$/.test(e.name) },
   { id: 'wall', text: 'Ride a wall', test: (e) => e.t === 'trick' && /^WALL (RIDE|KICK)$/.test(e.name) },
   { id: 'flip', text: 'Land a flip', test: (e) => e.t === 'combo' && e.names.some((n) => FLIP.test(n)) },
   { id: 'paddunk', text: 'Dunk off a launch pad', test: (e, st) => e.t === 'dunk' && st.time - st.padT < 3 },
@@ -117,6 +117,7 @@ export class AttackChallenge implements Challenge {
   private el: HTMLElement;
   private returnT = -1;
   private over = false;
+  private late = 0;
 
   constructor(private g: Game, private court: string, private onDone: (r: ChallengeResult) => void) {
     this.el = panel(g, 'attack');
@@ -139,16 +140,20 @@ export class AttackChallenge implements Challenge {
   }
   update(g: Game, dt: number) {
     if (this.over) return;
-    const before = Math.ceil(this.t);
-    this.t -= dt;
-    if (Math.ceil(this.t) !== before) { this.draw(); if (this.t < 5.5 && this.t > 0) g.o.audio?.fx('blipLo', 0.4); }
-    // the ball comes back after a bucket (or if it's been loose a while) so the clock is spent skating
-    if (this.returnT > 0 && (this.returnT -= dt) <= 0) g.returnBall();
-    if (g.ball.owner !== g.human && !g.ball.shot && this.returnT <= 0) { g.looseFor += dt; if (g.looseFor > 2.5) g.returnBall(); } else g.looseFor = 0;
+    if (this.t > 0) {
+      const before = Math.ceil(this.t);
+      this.t = Math.max(0, this.t - dt);
+      if (Math.ceil(this.t) !== before) { this.draw(); if (this.t < 5.5 && this.t > 0) g.o.audio?.fx('blipLo', 0.4); }
+      // the ball comes back after a bucket (or if it's been loose a while) so the clock is spent skating;
+      // never out of the air, if a quick put-back is already on its way
+      if (this.returnT > 0 && (this.returnT -= dt) <= 0 && !g.shotLive) g.returnBall();
+      if (g.ball.owner !== g.human && !g.ball.shot && this.returnT <= 0) { g.looseFor += dt; if (g.looseFor > 2.5) g.returnBall(); } else g.looseFor = 0;
+      if (this.t <= 0) g.sfx('buzzer');
+    }
     if (this.t <= 0) {
+      // a shot (or dunk) that beat the buzzer still counts
+      if (g.shotLive && (this.late += dt) < 4) return;
       this.over = true;
-      this.t = 0; this.draw();
-      g.sfx('buzzer');
       const best = setBest('attack', this.court, this.score);
       this.onDone({ kind: 'attack', score: this.score, best, detail: `${this.buckets} BUCKET${this.buckets === 1 ? '' : 'S'}` });
     }
@@ -211,9 +216,9 @@ export class DunkChallenge implements Challenge {
     if (this.over) return;
     if (this.live) {
       const before = Math.ceil(this.t);
-      this.t -= dt;
+      this.t = Math.max(0, this.t - dt);
       if (Math.ceil(this.t) !== before) this.draw();
-      if (this.t <= 0) this.end(g, 0, 'TIME', 'no dunk');
+      if (this.t <= 0 && g.human.state !== 'dunk') this.end(g, 0, 'TIME', 'no dunk');
       return;
     }
     if ((this.nextT -= dt) > 0) return;

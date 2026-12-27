@@ -64,8 +64,8 @@ export const MATCH = {
 export const BANK = {
   /** tricks needed for +1, +2, +3 */
   steps: [2, 4, 6],
-  /** names that are basketball plays, not tricks */
-  skip: new Set(['SCORE', 'FROM DOWNTOWN', 'STEAL!', 'REJECTED!', 'STUFFED!', 'BODY CHECK!', 'BOOST RING']),
+  /** basketball plays, and plain hops, are not tricks */
+  skip: new Set(['SCORE', 'FROM DOWNTOWN', 'STEAL!', 'INTERCEPT!', 'DEFLECTED!', 'REJECTED!', 'STUFFED!', 'BODY CHECK!', 'BOOST RING', 'AIR']),
 };
 export function bankBonus(n: number) { return BANK.steps.filter((k) => n >= k).length; }
 

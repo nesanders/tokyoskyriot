@@ -214,7 +214,7 @@ export class TouchControls {
       e.preventDefault();
       for (const t of Array.from(e.changedTouches)) {
         const b = held.get(t.identifier);
-        if (b) { press(b, false); held.delete(t.identifier); if (b.classList.contains('b-snap')) this.onSnap?.(); }
+        if (b) { press(b, false); held.delete(t.identifier); if (e.type === 'touchend' && b.classList.contains('b-snap')) this.onSnap?.(); }
       }
     };
     cluster.addEventListener('touchend', release, { passive: false });

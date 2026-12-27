@@ -132,14 +132,22 @@ export class Input {
     window.addEventListener('mousemove', (e) => {
       if (this.pointerLocked) { this.mouseDX += e.movementX; this.mouseDY += e.movementY; }
     });
-    document.addEventListener('pointerlockchange', () => { this.pointerLocked = document.pointerLockElement === canvas; });
+    document.addEventListener('pointerlockchange', () => {
+      const was = this.pointerLocked;
+      this.pointerLocked = document.pointerLockElement === canvas;
+      if (was && !this.pointerLocked) this.onUnlock?.();
+    });
     if (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) this.lastDevice = 'touch';
     window.addEventListener('touchstart', () => { this.lastDevice = 'touch'; }, { passive: true });
   }
 
+  /** the mouse was let go. The browser keeps the Esc that does this to itself, so this is the only sign of it */
+  onUnlock: (() => void) | null = null;
+
   requestPointerLock() {
     if (this.lastDevice === 'touch') return;
-    try { (this.canvas as HTMLCanvasElement).requestPointerLock?.(); } catch { /* ignore */ }
+    // refused for a second or so after an Esc: a click on the court locks it later
+    try { void Promise.resolve(this.canvas.requestPointerLock?.()).catch(() => undefined); } catch { /* ignore */ }
   }
   exitPointerLock() { if (document.pointerLockElement) document.exitPointerLock(); }
 

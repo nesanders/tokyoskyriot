@@ -84,12 +84,14 @@ export class Ball {
   get free() { return this.owner === null; }
 
   give(s: Skater) {
-    if (this.owner !== s) s.bank = 0;
+    // tricks already in the air were done without the ball: they cancel out when the landing credits them
+    if (this.owner !== s) s.bank = -s.airTricks.length;
     this.owner = s;
     this.lastOwner = s;
     this.lastTeam = s.team;
     this.shot = null;
     this.pass = null;
+    this.funkGlow = 0;
     this.heldT = 0;
     this.vel.set(0, 0, 0);
   }

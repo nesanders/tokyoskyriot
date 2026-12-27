@@ -22,7 +22,7 @@ import { Menu, MenuScreen } from './ui/menu';
 import { TouchControls } from './ui/touch';
 import { Overlay } from './render/fx';
 import { Post } from './render/post';
-import { DynRes } from './render/dynres';
+import { DynRes, EffectTier } from './render/dynres';
 import { nearestFirst } from './render/view';
 import { beatClock } from './game/anim';
 import { AudioEngine } from './audio/engine';
@@ -282,8 +282,8 @@ function crewCard(t: Team, label: string, pick?: number) {
  */
 type Solo = 'attack' | 'dunk';
 const SOLO_NAME: Record<Solo, string> = { attack: 'SCORE ATTACK', dunk: 'DUNK CONTEST' };
-function crewMenu(mode: Mode, solo?: Solo) {
-  let courtAuto = true;
+function crewMenu(mode: Mode, solo?: Solo, keepCourt = false) {
+  let courtAuto = !keepCourt;
   const autoCourt = () => (mode === 'match' ? rivalFor(teamById(settings.team)) : teamById(settings.team)).home;
   const court = () => settings.arena ?? 'skydeck';
   const followCourt = () => {
@@ -666,8 +666,7 @@ function settingsMenu(back: () => void) {
     input.invertY = settings.invertY;
     if (game) game.o.timeScale = SPEEDS[settings.speed][1]; // applies straight away, even mid-match
     if (game) game.o.camera = settings.camera === 1 ? 'broadcast' : 'chase';
-    autoTier = 0;
-    applyQuality();
+    if (settings.quality !== appliedQuality) { effects.reset(); applyQuality(); }
   };
   const cyc = (k: keyof Settings, n: number) => (d: number) => { (settings[k] as number) = ((settings[k] as number) + d + n) % n; apply(); };
   const vol = (k: 'music' | 'sfx') => (d: number) => { settings[k] = Math.max(0, Math.min(10, settings[k] + d)); apply(); };
@@ -845,13 +844,25 @@ function updatePhoto(dt: number, f: typeof input.frame) {
   if (Math.abs(cam.fov - photo.fov) > 0.01) { cam.fov = photo.fov; cam.updateProjectionMatrix(); }
 }
 
-function pauseMenu() {
+/** stop the match where it is, for a menu over it */
+function halt() {
   if (!game) return;
   game.paused = true;
   input.exitPointerLock();
-  audio?.muffle(0.75);
   audio?.loop('roll', 0); audio?.loop('grind', 0);
   touch.show(false);
+}
+
+// Esc while the mouse is captured only frees the mouse (the page never sees the key): treat it as Esc
+input.onUnlock = () => {
+  if (!game || menu.open) return;
+  if (photo.on) { if (document.hasFocus()) exitPhoto(); } else if (!game.paused && game.state !== 'end') pauseMenu();
+};
+
+function pauseMenu() {
+  if (!game) return;
+  halt();
+  audio?.muffle(0.75);
   menu.show({
     title: 'PAUSED', back: resume,
     items: [
@@ -907,9 +918,7 @@ const restart = () => startGame(lastStart.mode, lastStart.opts, lastStart.solo);
 
 function soloResults(r: ChallengeResult) {
   if (!game) return;
-  game.paused = true;
-  input.exitPointerLock();
-  touch.show(false);
+  halt();
   hud.show(false);
   const solo = r.kind;
   const sc = solo === 'attack' ? r.score.toLocaleString() : `${r.score.toFixed(1)} / 90`;
@@ -917,7 +926,7 @@ function soloResults(r: ChallengeResult) {
     title: r.best ? 'NEW BEST!' : SOLO_NAME[solo], subtitle: `${sc} · ${r.detail}`, cls: r.best ? 'win' : '',
     items: [
       { label: 'TRY AGAIN', action: restart },
-      { label: 'CHANGE COURT', action: () => quitToMenu(() => crewMenu('freeskate', solo)) },
+      { label: 'CHANGE COURT', action: () => quitToMenu(() => crewMenu('freeskate', solo, true)) },
       { label: 'MAIN MENU', action: () => quitToMenu() },
     ],
     footer: `BEST ON THIS COURT: ${solo === 'attack' ? bestScore('attack', arena.id).toLocaleString() : bestScore('dunk', arena.id).toFixed(1)}`,
@@ -966,19 +975,21 @@ renderer.domElement.addEventListener('click', () => { if (game && (photo.on || (
 // ---------------------------------------------------------------------------
 // quality / dynamic resolution
 // ---------------------------------------------------------------------------
-/** AUTO steps down through these tiers when resolution scaling alone can't hold the frame rate */
-let autoTier = 0; // 0 = full effects, 1 = no bloom, 2 = no post + low detail
+/** AUTO steps down through these when resolution scaling alone can't hold the frame rate:
+ *  0 = full effects, 1 = no bloom, 2 = no post + low detail */
+const effects = new EffectTier(2);
+let appliedQuality = -1;
 const basePR = Math.min(devicePixelRatio || 1, 1.5);
 /** AUTO trades pixels for smoothness, between half and all of the base ratio */
 const dyn = new DynRes(basePR * 0.5, basePR, basePR * 0.85);
 const coarse = matchMedia('(pointer: coarse)').matches;
 function applyQuality() {
-  const q = settings.quality;
+  const q = appliedQuality = settings.quality;
   renderer.setPixelRatio(q === 0 ? dyn.pr : basePR * (q === 1 ? 0.6 : q === 2 ? 0.8 : 1));
   // LOW: straight render, low detail. MEDIUM/AUTO: bloom + ink edges + grade. HIGH: adds 4x MSAA.
-  const low = q === 1 || (q === 0 && autoTier >= 2);
+  const low = q === 1 || (q === 0 && effects.tier >= 2);
   post.enabled = !low;
-  post.configure({ msaa: q === 3 ? 4 : 0, bloom: !(q === 0 && autoTier >= 1), edges: true, lite: coarse && q === 0 });
+  post.configure({ msaa: q === 3 ? 4 : 0, bloom: !(q === 0 && effects.tier >= 1), edges: true, lite: coarse && q === 0 });
   post.setSize();
   arena?.setDetail(!low);
   if (game) game.trailsEnabled = !low;
@@ -1025,6 +1036,8 @@ function step(now: number) {
   // a menu that handled this frame's input (e.g. Esc = back/resume) must not also see it as 'pause'
   const menuHadInput = menu.open;
   if (menu.open) menu.update(dt, f);
+  if (menuHadInput) input.consumeEdges(); // on a fast screen the next frame can come before a game step clears them
+  if (!photo.on) adaptQuality(raw, dt);
 
   if (game && photo.on) {
     updatePhoto(dt, f);
@@ -1043,12 +1056,16 @@ function step(now: number) {
     if (!game.paused) {
       acc += dt;
       let n = 0;
-      while (acc >= STEP && n < 4) { game.update(STEP); acc -= STEP; n++; input.consumeEdges(); }
+      while (acc >= STEP && n < 4) {
+        const held = game.frozen; // a freeze frame reads no input: keep the presses for the step after it
+        game.update(STEP); acc -= STEP; n++;
+        if (!held) input.consumeEdges();
+      }
       if (input.lastDevice === 'touch') { const own = game.ball.owner; touch.setPossession(own === game.human ? 'me' : own && own.team === game.human.team ? 'team' : 'them'); }
       if (!game.paused) coach.update(n * STEP, game, input.lastDevice, input.layout);
       if (acc > STEP * 4) acc = 0;
     }
-    game.sync(dt);
+    game.sync(game.frozen ? 0 : dt);
     overlay.update(dt);
     post.hype = Math.max(game.hype, post.hype - dt * 1.5);
     game.hype = 0;
@@ -1074,16 +1091,17 @@ function step(now: number) {
   }
 
   if (!game || game.paused) input.consumeEdges();
+}
 
-  // dynamic resolution (AUTO); when pixels alone can't hold the rate, drop effects
-  if (settings.quality === 0) {
-    if (dyn.update(raw)) { renderer.setPixelRatio(dyn.pr); post.setSize(); }
-    qualityT += dt;
-    if (qualityT > 1.5) {
-      qualityT = 0;
-      if (frameAvg > 24 && autoTier < 2 && dyn.spent) { autoTier++; applyQuality(); dyn.hold(1); }
-    }
-  }
+/** Dynamic resolution (AUTO); when pixels alone can't hold the rate, drop effects. Runs before the
+ *  frame is drawn: resizing the canvas clears it, so doing it afterwards would show a black frame. */
+function adaptQuality(raw: number, dt: number) {
+  if (settings.quality !== 0) return;
+  if (dyn.update(raw)) { renderer.setPixelRatio(dyn.pr); post.setSize(); }
+  qualityT += dt;
+  if (qualityT < 2) return;
+  if (effects.update(qualityT, frameAvg, dyn.spent)) { applyQuality(); dyn.hold(1); }
+  qualityT = 0;
 }
 requestAnimationFrame(frame);
 void init();

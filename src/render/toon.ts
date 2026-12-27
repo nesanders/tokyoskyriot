@@ -91,7 +91,7 @@ export function toon(color: THREE.ColorRepresentation, opts: ToonOpts = {}): THR
   const detail = opts.detail ?? (!opts.vertexColors && !opts.transparent);
   const volume = opts.volume ?? false;
   const key = !opts.map && !opts.transparent
-    ? `${new THREE.Color(color).getHex()}|${opts.rim ?? 0}|${opts.bands ?? 2}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}|${detail ? 1 : 0}|${volume ? 1 : 0}`
+    ? `${new THREE.Color(color).getHex()}|${opts.rim ?? 0}|${opts.bands ?? 2}|${opts.emissive ?? ''}|${opts.emissiveIntensity ?? ''}|${opts.side ?? 0}|${opts.vertexColors ? 1 : 0}|${detail ? 1 : 0}|${volume ? 1 : 0}|${opts.rimColor ?? ''}`
     : '';
   if (key && matCache.has(key)) return matCache.get(key)!;
   const m = new THREE.MeshToonMaterial({

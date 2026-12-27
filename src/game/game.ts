@@ -111,6 +111,10 @@ export class Game implements GameCtx {
   autopilot = false;
   /** seconds of freeze-frame left (see impact) */
   hitStopT = 0;
+  /** the next update is a held frame: nothing moves and no input is read, so presses must be kept for after it */
+  get frozen() { return this.hitStopT > 0 && !this.paused && !this.replay.playing; }
+  /** a shot is in the air or a dunk is on its way to the rim */
+  get shotLive() { return !!this.ball.shot || this.ball.owner?.state === 'dunk'; }
   private lobCueT = -9;
 
   /** vocal calls come from the current track, so each court's shouts match its music */
@@ -119,6 +123,7 @@ export class Game implements GameCtx {
   constructor(public o: GameOpts) {
     this.arena = o.arena;
     this.world = o.arena.world;
+    this.steerBc = o.camera === 'broadcast'; // from the off, even with the stick already held
     this.camera = new ChaseCamera(innerWidth / innerHeight);
     const sc = o.scene;
     sc.add(this.ball.mesh, this.ball.trail, this.ball.shadow, this.particles.points, this.puffs.points, this.waves.group);
@@ -228,6 +233,7 @@ export class Game implements GameCtx {
     r.track(this.ball.mesh); r.track(this.ball.shadow);
     for (const d of this.arena.inter.drones) r.track(d.mesh);
     const clock = () => this.time;
+    r.live = () => !this.paused;
     r.wrap(this.particles, 'burst', clock);
     r.wrap(this.puffs, 'ring', clock);
     r.wrap(this.waves, 'fire', clock);
@@ -238,11 +244,14 @@ export class Game implements GameCtx {
 
   /** hide/show the gameplay markers (player arrow, carrier ring, teammate pips) — photo mode */
   setMarkersVisible(v: boolean) {
+    this.markersOn = v;
+    if (this.replay.playing) return; // hidden for the whole replay; endReplay puts them back
     this.humanArrow.visible = v;
     this.humanRing.visible = v;
     for (const m of this.mateMarkers) m.visible = v;
-    this.markersOn = v;
-    this.carrierRing.visible = v && !!this.ball.owner;
+    // these two follow the live ball, which isn't where a scrubbed-back photo shows it
+    this.carrierRing.visible = v && !!this.ball.owner && !this.replay.scrubbing;
+    this.ballMark.visible = false;
   }
   private markersOn = true;
 
@@ -264,9 +273,8 @@ export class Game implements GameCtx {
   private endReplay() {
     this.replay.stop();
     this.pendingReplay = null;
-    this.humanArrow.visible = true;
-    this.humanRing.visible = this.markersOn;
-    for (const m of this.mateMarkers) m.visible = true;
+    this.humanArrow.visible = this.humanRing.visible = this.markersOn;
+    for (const m of this.mateMarkers) m.visible = this.markersOn;
     this.o.hud.replay(false);
     this.o.audio?.muffle(0);
     this.camera.cam.fov = 62; this.camera.cam.updateProjectionMatrix();
@@ -339,6 +347,7 @@ export class Game implements GameCtx {
 
   dispose() {
     if (this.replay.playing) { this.replay.stop(); this.o.hud.replay(false); this.o.audio?.muffle(0); }
+    this.replay.dispose();
     SEE_THROUGH.uSeeR.value = 0;
     this.arena.ambientInteractives = true;
     const sc = this.o.scene;
@@ -933,9 +942,9 @@ export class Game implements GameCtx {
       }
       if (this.ball.owner && this.possTeam >= 0) {
         this.shotClock -= realDt;
-        if (this.shotClock <= 0) this.shotClockViolation();
+        if (this.shotClock <= 0 && !this.shotLive) this.shotClockViolation();
       }
-      if (this.clock <= 0 && !this.ball.shot && !this.overtime) this.endRegulation();
+      if (this.clock <= 0 && !this.shotLive && !this.overtime) this.endRegulation();
     }
 
     // --- human intent
@@ -1034,8 +1043,8 @@ export class Game implements GameCtx {
     this.puffs.update(dt);
     this.waves.update(dt);
 
-    // --- audio loops
-    if (o.audio) {
+    // --- audio loops (a solo challenge can end, and pause the game, part-way through this update)
+    if (o.audio && !this.paused) {
       const hs = hLen(h.vel);
       o.audio.loop('roll', h.grounded && h.state !== 'grind' ? clamp(hs / 14, 0, 1) * 0.35 : 0, 0.7 + hs / 20, 500 + hs * 120);
       o.audio.loop('grind', h.state === 'grind' ? 0.3 : 0, 0.8 + h.railSpeed / 30, 9000);
@@ -1044,9 +1053,13 @@ export class Game implements GameCtx {
 
   /** visual sync, once per rendered frame */
   sync(dt: number) {
-    if (this.replay.playing || this.replay.scrubbing) { this.o.hud.setScore(this.score[0], this.score[1]); return; }
-    // keep the player visible: scenery between the camera and the player's chest dissolves
     const cam = this.camera.cam;
+    if (this.replay.playing || this.replay.scrubbing) {
+      this.o.hud.setScore(this.score[0], this.score[1]);
+      if (this.replay.scrubbing) this.syncScrubbed();
+      return;
+    }
+    // keep the player visible: scenery between the camera and the player's chest dissolves
     cam.updateMatrixWorld();
     SEE_THROUGH.uSeeP.value.set(this.human.pos.x, this.human.pos.y + 1.0, this.human.pos.z).applyMatrix4(cam.matrixWorldInverse);
     SEE_THROUGH.uSeeR.value = 1.35 + this.camera.broadcastWeight * 1.4;
@@ -1144,6 +1157,20 @@ export class Game implements GameCtx {
     this.replay.record(this.time);
   }
 
+  /** Photo mode on a recorded moment: the dissolve and the player's markers follow the posed models,
+   *  not where everyone is now. */
+  private syncScrubbed() {
+    const cam = this.camera.cam;
+    const subject = (this.replay.playing && this.pendingReplay ? this.pendingReplay.scorer : this.human).model.root;
+    cam.updateMatrixWorld();
+    SEE_THROUGH.uSeeP.value.copy(subject.position).setY(subject.position.y + 1).applyMatrix4(cam.matrixWorldInverse);
+    if (this.replay.playing || !this.markersOn) return;
+    const p = this.human.model.root.position;
+    this.humanArrow.position.set(p.x, p.y + 2.45 + 0.2 * this.humanArrow.scale.x, p.z);
+    this.humanRing.position.set(p.x, this.world.groundAt(p.x, p.z) + 0.05, p.z);
+    for (const m of this.mateMarkers) { const q = (m.userData.s as Skater).model.root.position; m.position.set(q.x, q.y + 2.45, q.z); }
+  }
+
   // ---------------------------------------------------------------------------
   private collideSkaters() {
     const ss = this.skaters;
@@ -1218,6 +1245,7 @@ export class Game implements GameCtx {
         b.funkGlow = 0;
         this.style(s, 'REJECTED!', 200);
         this.sfx('block', b.pos);
+        this.impact(s, shot.shooter, b.pos, 1);
         if (s.isHuman || shot.shooter.isHuman) this.defPlay(s, 'REJECTED!', `${s.name} blocks ${shot.shooter.name}`);
         return;
       }
@@ -1270,6 +1298,8 @@ export class Game implements GameCtx {
 
   private onScore(hoop: Hoop, shot: ShotInfo | null) {
     const o = this.o;
+    // a dead ball dropping through (after the final buzzer, or while a basket is being celebrated) doesn't count
+    if (o.mode === 'match' && this.state !== 'play') { hoop.swish(); return; }
     const scorerTeam = hoop.index === 1 ? 0 : 1;
     let pts = 2;
     let label = '2 POINTS';
@@ -1283,7 +1313,7 @@ export class Game implements GameCtx {
       else { label = shot.quality >= 0.99 ? 'SWISH!' : 'BUCKET!'; sub = `${shot.shooter.name} • ${pts} PTS`; }
       // style bank: the payout gets top billing
       if (shot.style) { label = `${shot.style.n}-TRICK ${shot.dunk ? 'DUNK' : base >= 3 ? 'THREE' : 'BUCKET'}!`; sub += ` • STYLE +${shot.style.bonus}`; }
-      if (shot.shooter) shot.shooter.addTrick(this, pts >= 3 ? 'FROM DOWNTOWN' : 'SCORE', pts * 80);
+      if (shot.shooter) shot.shooter.addTrick(this, base >= 3 && !shot.dunk ? 'FROM DOWNTOWN' : 'SCORE', pts * 80);
     }
     hoop.swish();
     if (shot && shot.hoop === hoop && shot.shooter.isHuman) this.emit({ t: 'score', shot });

@@ -178,7 +178,14 @@ export class Skater {
     this.grounded = true;
     this.shootT = -1;
     this.rail = null;
+    this.wall = null;
     this.stun = 0;
+    this.blockT = 0;
+    this.bank = 0;
+    this.airTricks = []; this.airTrickIds = []; this.airTrickPts = 0;
+    this.airTime = 0;
+    this.vertAir = false;
+    this.normal.set(0, 1, 0);
     this.clearRot();
   }
 
@@ -227,6 +234,7 @@ export class Skater {
     this.jumpBuffer = it.jumpPressed ? 0.12 : this.jumpBuffer - dt;
     this.wantBall -= dt;
     const act = ctx.canAct();
+    if (!act && this.shooting) this.shootT = -1; // the whistle ends a shot that hasn't left the hand
 
     if (this.stun > 0) {
       this.stun -= dt;
@@ -594,6 +602,9 @@ export class Skater {
     } else if (this.stun <= 0) {
       if (air > 0.55 || this.airTricks.length) this.addTrick(ctx, this.airTricks.length ? this.airTricks.join(' + ') : air > 1.2 ? 'BIG AIR' : 'AIR', Math.round(air * STYLE.airPerSec + this.airTricks.length * 60 + trickPts));
     }
+    // credited (or lost to a bail): not in the air any more, so the style bank must not count them again
+    this.airTricks = []; this.airTrickPts = 0;
+    this.bank = Math.max(0, this.bank);
     this.vertAir = false;
     this.model.animator.trigger('land', Math.max(impact, air * 6));
     if (impact > 3) ctx.sfx('land', this.pos, Math.min(1, impact / 12));
@@ -718,8 +729,7 @@ export class Skater {
     this.model.animator.trigger('grindOn');
     // landing on a rail mid-spin is fine: clear the spin
     this.clearRot();
-    if (this.airTricks.length) this.addTrick(ctx, this.airTricks.join(' + '), 60 * this.airTricks.length);
-    this.airTricks = [];
+    this.creditAir(ctx);
     ctx.sfx('grindStart', this.pos);
   }
 
@@ -777,7 +787,7 @@ export class Skater {
       } else {
         this.vel.y = Math.max(this.vel.y, 0) + 3.2;
       }
-      this.addTrick(ctx, r.kind === 'coping' ? 'COPING GRIND' : this.grindTime > 1.4 ? 'LONG GRIND' : 'RAIL GRIND', Math.round(this.grindTime * 40));
+      this.creditGrind(ctx, r);
       ctx.sfx('grindEnd', this.pos);
     }
   }
@@ -881,8 +891,22 @@ export class Skater {
     return false;
   }
 
+  /** tricks that end in something other than a landing (a rail, a dunk) are credited there */
+  private creditAir(ctx: GameCtx) {
+    if (this.airTricks.length) this.addTrick(ctx, this.airTricks.join(' + '), 60 * this.airTricks.length + this.airTrickPts);
+    this.airTricks = []; this.airTrickIds = []; this.airTrickPts = 0;
+  }
+  private creditGrind(ctx: GameCtx, r: Rail) {
+    const long = this.grindTime > 1.4 ? 'LONG ' : '';
+    this.addTrick(ctx, r.kind === 'coping' ? `${long}COPING GRIND` : long ? 'LONG GRIND' : 'RAIL GRIND', Math.round(this.grindTime * 40));
+  }
+
   startDunk(ctx: GameCtx, name?: string) {
     const hoop = ctx.attackHoop(this.team);
+    // whatever led into the dunk counts: the flip, the rail or the wall
+    if (this.state === 'grind' && this.rail) this.creditGrind(ctx, this.rail);
+    else if (this.state === 'wall') this.addTrick(ctx, 'WALL RIDE', Math.round(this.wallTime * 70));
+    this.creditAir(ctx);
     this.state = 'dunk';
     const fromRail = !!this.rail;
     this.wall = null;
@@ -910,6 +934,14 @@ export class Skater {
   }
 
   private updateDunk(dt: number, ctx: GameCtx) {
+    if (!this.hasBall(ctx)) {
+      // stripped on the way up: no ball, no dunk
+      this.state = 'air';
+      this.vel.subVectors(this.dunkTo, this.dunkFrom).multiplyScalar(0.5 / this.dunkDur).setY(0);
+      this.airTime = 0;
+      this.clearRot();
+      return;
+    }
     this.dunkT += dt;
     const u = clamp(this.dunkT / this.dunkDur, 0, 1);
     const e = 1 - (1 - u) * (1 - u);
@@ -975,7 +1007,7 @@ export class Skater {
   }
 
   /** tricks in the style bank right now, counting the ones still in the air or on the rail */
-  bankNow() { return this.bank + this.airTricks.length + (this.state === 'grind' || this.state === 'wall' ? 1 : 0); }
+  bankNow() { return Math.max(0, this.bank + this.airTricks.length + (this.state === 'grind' || this.state === 'wall' ? 1 : 0)); }
 
   bankCombo(ctx: GameCtx) {
     const c = this.combo;

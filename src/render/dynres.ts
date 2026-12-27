@@ -4,6 +4,34 @@
 // where the screen is sharp enough to show it. If shrinking doesn't speed things up (the CPU is the
 // limit, not the pixels) it puts the pixels back and leaves them alone for a while.
 
+/**
+ * Effects dropped on AUTO when resolution alone can't hold the frame rate. Each step is judged by what
+ * it bought: if going all the way down made no real difference (a phone in low-power mode is held at
+ * 30 fps whatever we draw, or the CPU is the limit), the effects come back and stay for a while.
+ */
+export class EffectTier {
+  tier = 0;
+  private from: { tier: number; ms: number } | null = null;
+  private lock = 0;
+  private backoff = 60;
+  constructor(private max: number) {}
+  reset() { this.tier = 0; this.from = null; this.lock = 0; this.backoff = 60; }
+  /** call every couple of seconds with the average frame time; `spent`: no more pixels to give. True when the tier changed */
+  update(secs: number, ms: number, spent: boolean): boolean {
+    this.lock -= secs;
+    const was = this.tier;
+    if (this.from && ms <= this.from.ms * 0.93) this.from = null; // it helped: keep it
+    if (this.from && this.tier >= this.max) {
+      this.tier = this.from.tier; this.from = null;
+      this.lock = this.backoff; this.backoff = Math.min(480, this.backoff * 2);
+    } else if (ms > 24 && this.tier < this.max && (this.from || (spent && this.lock <= 0))) {
+      this.from ??= { tier: this.tier, ms };
+      this.tier++;
+    }
+    return this.tier !== was;
+  }
+}
+
 export class DynRes {
   pr: number;
   private acc = 0;

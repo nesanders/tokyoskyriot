@@ -40,6 +40,14 @@ export class Replay {
   private scrubOwn = false;
 
   track(o: THREE.Object3D) { this.objs.push(o); }
+  /** effects are only recorded while this holds (menu blips and the photo shutter aren't part of the play) */
+  live: () => boolean = () => true;
+  private undo: (() => void)[] = [];
+  /** take the wrappers off again: the court and the audio engine outlive the match */
+  dispose() {
+    for (const u of this.undo.reverse()) u();
+    this.undo = []; this.events = []; this.frames = []; this.count = 0;
+  }
 
   /**
    * Photo mode timeline. During a replay it scrubs that replay's window (playback resumes from
@@ -96,9 +104,12 @@ export class Replay {
    * gets scaled by the replay speed.
    */
   wrap<T extends object>(target: T, name: keyof T & string, clock: () => number, rateArg = -1) {
+    const t = target as Record<string, unknown>;
+    const own = Object.prototype.hasOwnProperty.call(target, name), prev = t[name];
+    this.undo.push(() => { if (own) t[name] = prev; else delete t[name]; });
     const orig = (target[name] as unknown as (...a: unknown[]) => unknown).bind(target);
-    (target as Record<string, unknown>)[name] = (...args: unknown[]) => {
-      if (!this.playing && !this.firing) {
+    t[name] = (...args: unknown[]) => {
+      if (!this.playing && !this.firing && this.live()) {
         const saved = args.map((a) => (a instanceof THREE.Vector3 ? a.clone() : a));
         this.events.push({
           t: clock(),
